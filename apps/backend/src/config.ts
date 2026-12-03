@@ -1,0 +1,23 @@
+import { z } from 'zod';
+
+// Load apps/backend/.env if it exists (Node 22 built-in, no dotenv needed).
+try {
+  process.loadEnvFile();
+} catch {
+  // no .env file: rely on real environment variables
+}
+
+const Env = z.object({
+  PORT: z.coerce.number().int().default(4000),
+  WEB_ORIGIN: z.string().default('http://localhost:3000'),
+  DATABASE_URL: z.string().default('postgres://cop:cop@localhost:5432/cop'),
+  CHAIN_MODE: z.enum(['mock', 'real']).default('mock'),
+  DEMO_JWT_SECRET: z.string().min(8).default('dev-only-change-me'),
+  AI_URL: z.string().default('http://localhost:8000'),
+});
+
+export type Config = z.infer<typeof Env>;
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  return Env.parse(env);
+}

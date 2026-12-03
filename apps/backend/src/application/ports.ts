@@ -1,0 +1,36 @@
+/**
+ * Ports = what the application needs from the outside world, as interfaces.
+ * Infrastructure provides two implementations of each: mock (now) and real (M1/M2/M3 later).
+ * Use cases only ever see these interfaces, so swapping mock -> real changes no use-case code.
+ */
+
+export type TxRef = { txId: string };
+
+/** Midnight: private origin proofs (M1). Methods grow as S3–S5 need them. */
+export interface OriginLedgerPort {
+  readonly kind: 'mock' | 'real';
+  issueCredential(input: { credCommit: string; producerKey: string }): Promise<TxRef & { leafIndex: number }>;
+  recordDelivery(input: { deliveryCommit: string; producerKey: string }): Promise<TxRef & { leafIndex: number }>;
+}
+
+/** Cardano: public registry, certificate fingerprints, batch certificates (M2). */
+export interface PublicRegistryPort {
+  readonly kind: 'mock' | 'real';
+  publish(record: { t: string; [field: string]: unknown }): Promise<TxRef>;
+}
+
+/** AI service: flags with reasons, never decides validity (M3). */
+export interface AnomalyPort {
+  checkCapacity(input: {
+    product: string;
+    districtId: number;
+    landSizeAcres: number;
+    claimedCapacityKg: number;
+  }): Promise<{ ok: boolean; expectedRangeKg: [number, number]; reasons: string[] }>;
+}
+
+export interface Ports {
+  origin: OriginLedgerPort;
+  registry: PublicRegistryPort;
+  anomaly: AnomalyPort;
+}
