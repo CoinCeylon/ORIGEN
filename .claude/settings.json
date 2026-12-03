@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./secrets/**)",
+      "Read(./**/.env)",
+      "Read(./**/*.mnemonic)",
+      "Read(./**/keystore.json*)"
+    ]
+  }
+}
