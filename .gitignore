@@ -1,0 +1,46 @@
+# dependencies
+node_modules/
+.pnpm-store/
+
+# builds
+dist/
+build/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+
+# env and secrets (NEVER commit)
+.env
+.env.*
+!.env.example
+secrets/*
+!secrets/.gitkeep
+*.mnemonic
+keystore.json*
+
+# Midnight private state + local storage
+.midnight-state/
+storage/
+
+# python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# playwright
+e2e/test-results/
+e2e/playwright-report/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Claude Code personal files
+CLAUDE.local.md
+.claude/settings.local.json
