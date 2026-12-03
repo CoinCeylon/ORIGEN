@@ -75,3 +75,34 @@ export function overallResult(checks: CheckResult[]): VerifyResult['overall'] {
   if (checks.some((c) => c.state === 'insufficient_evidence')) return 'manual_review';
   return 'satisfied';
 }
+
+export const CreateIssuerRequest = z.object({
+  issuerId: z.string().regex(/^[A-Z0-9-]{3,32}$/),
+  role: z.enum(['gi', 'edb', 'slsi', 'dea']),
+  name: z.string().min(1).max(64),
+  product: Product,
+});
+export type CreateIssuerRequest = z.infer<typeof CreateIssuerRequest>;
+
+export const IssueCertificateRequest = z.object({
+  type: z.enum(['gi-mark-licence', 'pcc-mark', 'slsi-inspection']),
+  holderId: z.string().min(1),
+  product: Product,
+  scope: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('exporter') }),
+    z.object({ kind: z.literal('consignment'), batchId: z.string().min(1) }),
+  ]),
+  validFrom: IsoDate,
+  validUntil: IsoDate,
+  /** The certificate PDF, base64-encoded (max ~5 MB). */
+  documentBase64: z.string().min(1).max(7_000_000),
+});
+export type IssueCertificateRequest = z.infer<typeof IssueCertificateRequest>;
+
+export const VerifyCertificatesRequest = z.object({
+  certIds: z.array(z.string()).min(1),
+  exporterId: z.string().min(1),
+  product: Product,
+  batchId: z.string().optional(),
+});
+export type VerifyCertificatesRequest = z.infer<typeof VerifyCertificatesRequest>;

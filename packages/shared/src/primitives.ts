@@ -21,3 +21,7 @@ export type Product = z.infer<typeof Product>;
 
 export const Role = z.enum(['gi_issuer', 'cert_issuer', 'collector', 'exporter', 'admin']);
 export type Role = z.infer<typeof Role>;
+
+/** Simulated issuer roles (design §8.3): GI issuer, EDB-role mark issuer, SLSI-role inspection, Dept. of Export Agriculture. */
+export const IssuerRole = z.enum(['gi', 'edb', 'slsi', 'dea']);
+export type IssuerRole = z.infer<typeof IssuerRole>;
