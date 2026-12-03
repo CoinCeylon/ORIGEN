@@ -11,6 +11,24 @@ export interface OriginLedgerPort {
   readonly kind: 'mock' | 'real';
   issueCredential(input: { credCommit: string; producerKey: string }): Promise<TxRef & { leafIndex: number }>;
   recordDelivery(input: { deliveryCommit: string; producerKey: string }): Promise<TxRef & { leafIndex: number }>;
+  revokeCredential(input: { revocationCode: string }): Promise<TxRef>;
+  /** Fails (throws OriginProofError) if a nullifier was already spent — the circuit's reuse guard. */
+  createBatch(input: MidnightBatchInput): Promise<TxRef>;
+  readBatch(batchIdHash: string): Promise<MidnightBatchRecord | null>;
+  readonly contractAddress: string;
+}
+
+export type MidnightBatchInput = {
+  batchIdHash: string; product: string; weightG: number; fingerprint: string;
+  nullifiers: string[]; producerCount: number; districtsMask: number; smallholderCount: number;
+  certResultsHash: string;
+};
+export type MidnightBatchRecord = Omit<MidnightBatchInput, 'nullifiers'> & { txId: string };
+
+export class OriginProofError extends Error {
+  constructor(public readonly code: 'DELIVERY_REUSED' | 'PROOF_FAILED', message: string) {
+    super(message);
+  }
 }
 
 /** Which wallet signed a Cardano transaction. Readers trust registry records only from 'admin'. */

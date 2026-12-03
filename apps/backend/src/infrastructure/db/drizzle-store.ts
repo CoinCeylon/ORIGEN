@@ -1,7 +1,7 @@
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import type {
-  CertificateRow, DeliveryRow, IssuerRow, ProducerRow, SmsRow, Store, TotalRow,
+  BatchLink, BatchRow, CertificateRow, DeliveryRow, ExporterRow, IssuerRow, ProducerRow, SmsRow, Store, TotalRow,
 } from '../../application/store';
 import * as s from './schema';
 
@@ -124,6 +124,83 @@ export class DrizzleStore implements Store {
   async countCertificates() {
     const [r] = await this.db.select({ n: sql<string>`count(*)` }).from(s.certificates);
     return Number(r?.n ?? 0);
+  }
+
+  async updateProducer(code: string, patch: Partial<Omit<ProducerRow, 'producerCode'>>) {
+    const { landSizeAcres, ...rest } = patch;
+    await this.db.update(s.producers)
+      .set({ ...rest, ...(landSizeAcres === undefined ? {} : { landSizeAcres: String(landSizeAcres) }) })
+      .where(eq(s.producers.producerCode, code));
+  }
+
+  async insertExporter(e: ExporterRow) {
+    await this.db.insert(s.exporters).values(e);
+  }
+
+  async findExporter(id: string) {
+    const [r] = await this.db.select().from(s.exporters).where(eq(s.exporters.id, id));
+    return r ?? null;
+  }
+
+  async insertPurchase(deliveryId: string, exporterId: string) {
+    await this.db.insert(s.purchases).values({ deliveryId, exporterId });
+  }
+
+  async purchaser(deliveryId: string) {
+    const [r] = await this.db.select().from(s.purchases).where(eq(s.purchases.deliveryId, deliveryId));
+    return r?.exporterId ?? null;
+  }
+
+  async availableDeliveries(exporterId: string) {
+    const rows = await this.db.select({ d: s.deliveries }).from(s.purchases)
+      .innerJoin(s.deliveries, eq(s.deliveries.id, s.purchases.deliveryId))
+      .leftJoin(s.batchDeliveries, eq(s.batchDeliveries.deliveryId, s.purchases.deliveryId))
+      .where(and(eq(s.purchases.exporterId, exporterId), isNull(s.batchDeliveries.batchId)))
+      .orderBy(asc(s.deliveries.createdAt));
+    return rows.map((r) => r.d as DeliveryRow);
+  }
+
+  async insertBatch(b: BatchRow, deliveryIds: string[], certIds: string[]) {
+    await this.db.transaction(async (tx) => {
+      await tx.insert(s.batches).values(b);
+      if (deliveryIds.length) {
+        await tx.insert(s.batchDeliveries).values(deliveryIds.map((deliveryId, slot) => ({ batchId: b.id, deliveryId, slot })));
+      }
+      if (certIds.length) await tx.insert(s.batchCertificates).values(certIds.map((certId) => ({ batchId: b.id, certId })));
+    });
+  }
+
+  async findBatch(id: string) {
+    const [r] = await this.db.select().from(s.batches).where(eq(s.batches.id, id));
+    return (r as BatchRow | undefined) ?? null;
+  }
+
+  async updateBatch(id: string, patch: Partial<Omit<BatchRow, 'id'>>) {
+    await this.db.update(s.batches).set({ ...patch, updatedAt: new Date() }).where(eq(s.batches.id, id));
+  }
+
+  async batchLinks(batchId: string): Promise<BatchLink[]> {
+    return this.db.select({ deliveryId: s.batchDeliveries.deliveryId, slot: s.batchDeliveries.slot, nullifier: s.batchDeliveries.nullifier })
+      .from(s.batchDeliveries).where(eq(s.batchDeliveries.batchId, batchId)).orderBy(asc(s.batchDeliveries.slot));
+  }
+
+  async batchOfDelivery(deliveryId: string) {
+    const [r] = await this.db.select().from(s.batchDeliveries).where(eq(s.batchDeliveries.deliveryId, deliveryId));
+    return r?.batchId ?? null;
+  }
+
+  async setNullifier(batchId: string, deliveryId: string, nullifier: string) {
+    await this.db.update(s.batchDeliveries).set({ nullifier })
+      .where(and(eq(s.batchDeliveries.batchId, batchId), eq(s.batchDeliveries.deliveryId, deliveryId)));
+  }
+
+  async releaseDeliveries(batchId: string) {
+    await this.db.delete(s.batchDeliveries).where(eq(s.batchDeliveries.batchId, batchId));
+  }
+
+  async batchCertificateIds(batchId: string) {
+    const rows = await this.db.select().from(s.batchCertificates).where(eq(s.batchCertificates.batchId, batchId));
+    return rows.map((r) => r.certId);
   }
 
   async insertSms(m: Omit<SmsRow, 'id' | 'createdAt'>) {

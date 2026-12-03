@@ -1,0 +1,1066 @@
+{
+  "id": "757e681f-5b48-4cfa-a10c-cfe630aa7fa0",
+  "prevId": "61a61ae3-d2b2-44f8-a967-94716e5bddfe",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "exporter.batch_certificates": {
+      "name": "batch_certificates",
+      "schema": "exporter",
+      "columns": {
+        "batch_id": {
+          "name": "batch_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cert_id": {
+          "name": "cert_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "batch_certificates_batch_id_batches_id_fk": {
+          "name": "batch_certificates_batch_id_batches_id_fk",
+          "tableFrom": "batch_certificates",
+          "tableTo": "batches",
+          "schemaTo": "exporter",
+          "columnsFrom": [
+            "batch_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "batch_certificates_cert_id_certificates_cert_id_fk": {
+          "name": "batch_certificates_cert_id_certificates_cert_id_fk",
+          "tableFrom": "batch_certificates",
+          "tableTo": "certificates",
+          "schemaTo": "issuer",
+          "columnsFrom": [
+            "cert_id"
+          ],
+          "columnsTo": [
+            "cert_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "batch_certificates_batch_id_cert_id_pk": {
+          "name": "batch_certificates_batch_id_cert_id_pk",
+          "columns": [
+            "batch_id",
+            "cert_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "exporter.batch_deliveries": {
+      "name": "batch_deliveries",
+      "schema": "exporter",
+      "columns": {
+        "batch_id": {
+          "name": "batch_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "delivery_id": {
+          "name": "delivery_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "slot": {
+          "name": "slot",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "nullifier": {
+          "name": "nullifier",
+          "type": "char(64)",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "batch_deliveries_batch_id_batches_id_fk": {
+          "name": "batch_deliveries_batch_id_batches_id_fk",
+          "tableFrom": "batch_deliveries",
+          "tableTo": "batches",
+          "schemaTo": "exporter",
+          "columnsFrom": [
+            "batch_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "batch_deliveries_delivery_id_deliveries_id_fk": {
+          "name": "batch_deliveries_delivery_id_deliveries_id_fk",
+          "tableFrom": "batch_deliveries",
+          "tableTo": "deliveries",
+          "schemaTo": "collector",
+          "columnsFrom": [
+            "delivery_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "batch_deliveries_batch_id_slot_pk": {
+          "name": "batch_deliveries_batch_id_slot_pk",
+          "columns": [
+            "batch_id",
+            "slot"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "batch_deliveries_delivery_id_unique": {
+          "name": "batch_deliveries_delivery_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "delivery_id"
+          ]
+        },
+        "batch_deliveries_nullifier_unique": {
+          "name": "batch_deliveries_nullifier_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "nullifier"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "slot_range": {
+          "name": "slot_range",
+          "value": "\"exporter\".\"batch_deliveries\".\"slot\" between 0 and 9"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "exporter.batches": {
+      "name": "batches",
+      "schema": "exporter",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "exporter_id": {
+          "name": "exporter_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "product": {
+          "name": "product",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "weight_g": {
+          "name": "weight_g",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "destination": {
+          "name": "destination",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "loss_bp": {
+          "name": "loss_bp",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "claims": {
+          "name": "claims",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "checks": {
+          "name": "checks",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cert_results_hash": {
+          "name": "cert_results_hash",
+          "type": "char(64)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "batch_id_hash": {
+          "name": "batch_id_hash",
+          "type": "char(64)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fingerprint": {
+          "name": "fingerprint",
+          "type": "char(64)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "midnight_tx": {
+          "name": "midnight_tx",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cardano_tx": {
+          "name": "cardano_tx",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "failure_code": {
+          "name": "failure_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "batches_exporter_status_idx": {
+          "name": "batches_exporter_status_idx",
+          "columns": [
+            {
+              "expression": "exporter_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "batches_batch_id_hash_unique": {
+          "name": "batches_batch_id_hash_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "batch_id_hash"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "issuer.certificates": {
+      "name": "certificates",
+      "schema": "issuer",
+      "columns": {
+        "cert_id": {
+          "name": "cert_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "type": {
+          "name": "type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "issuer_id": {
+          "name": "issuer_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "holder_id": {
+          "name": "holder_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "product": {
+          "name": "product",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "scope_kind": {
+          "name": "scope_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "scope_batch_id": {
+          "name": "scope_batch_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "valid_from": {
+          "name": "valid_from",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "valid_until": {
+          "name": "valid_until",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "document_sha256": {
+          "name": "document_sha256",
+          "type": "char(64)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "payload_sha256": {
+          "name": "payload_sha256",
+          "type": "char(64)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "signature": {
+          "name": "signature",
+          "type": "char(128)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'active'"
+        },
+        "cardano_tx": {
+          "name": "cardano_tx",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "certificates_holder_idx": {
+          "name": "certificates_holder_idx",
+          "columns": [
+            {
+              "expression": "holder_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "certificates_issuer_id_issuers_id_fk": {
+          "name": "certificates_issuer_id_issuers_id_fk",
+          "tableFrom": "certificates",
+          "tableTo": "issuers",
+          "schemaTo": "issuer",
+          "columnsFrom": [
+            "issuer_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "collector.deliveries": {
+      "name": "deliveries",
+      "schema": "collector",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "delivery_code": {
+          "name": "delivery_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "producer_code": {
+          "name": "producer_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "collector_id": {
+          "name": "collector_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "grams": {
+          "name": "grams",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "delivery_date": {
+          "name": "delivery_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "delivery_secret": {
+          "name": "delivery_secret",
+          "type": "char(64)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "delivery_commit": {
+          "name": "delivery_commit",
+          "type": "char(64)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "leaf_index": {
+          "name": "leaf_index",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "midnight_tx": {
+          "name": "midnight_tx",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "failure_code": {
+          "name": "failure_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "deliveries_producer_status_idx": {
+          "name": "deliveries_producer_status_idx",
+          "columns": [
+            {
+              "expression": "producer_code",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "deliveries_collector_date_idx": {
+          "name": "deliveries_collector_date_idx",
+          "columns": [
+            {
+              "expression": "collector_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "delivery_date",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "deliveries_producer_code_producers_producer_code_fk": {
+          "name": "deliveries_producer_code_producers_producer_code_fk",
+          "tableFrom": "deliveries",
+          "tableTo": "producers",
+          "schemaTo": "issuer",
+          "columnsFrom": [
+            "producer_code"
+          ],
+          "columnsTo": [
+            "producer_code"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "deliveries_delivery_code_unique": {
+          "name": "deliveries_delivery_code_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "delivery_code"
+          ]
+        },
+        "deliveries_delivery_commit_unique": {
+          "name": "deliveries_delivery_commit_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "delivery_commit"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "grams_positive": {
+          "name": "grams_positive",
+          "value": "\"collector\".\"deliveries\".\"grams\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "exporter.exporters": {
+      "name": "exporters",
+      "schema": "exporter",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "ed25519_pk": {
+          "name": "ed25519_pk",
+          "type": "char(64)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ed25519_sk": {
+          "name": "ed25519_sk",
+          "type": "char(64)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cardano_tx": {
+          "name": "cardano_tx",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "issuer.issuers": {
+      "name": "issuers",
+      "schema": "issuer",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "product": {
+          "name": "product",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ed25519_pk": {
+          "name": "ed25519_pk",
+          "type": "char(64)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ed25519_sk": {
+          "name": "ed25519_sk",
+          "type": "char(64)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'active'"
+        },
+        "cardano_tx": {
+          "name": "cardano_tx",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "collector.producer_totals": {
+      "name": "producer_totals",
+      "schema": "collector",
+      "columns": {
+        "producer_code": {
+          "name": "producer_code",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "total_g": {
+          "name": "total_g",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "total_salt": {
+          "name": "total_salt",
+          "type": "char(64)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "total_commit": {
+          "name": "total_commit",
+          "type": "char(64)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "producer_totals_producer_code_producers_producer_code_fk": {
+          "name": "producer_totals_producer_code_producers_producer_code_fk",
+          "tableFrom": "producer_totals",
+          "tableTo": "producers",
+          "schemaTo": "issuer",
+          "columnsFrom": [
+            "producer_code"
+          ],
+          "columnsTo": [
+            "producer_code"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "issuer.producers": {
+      "name": "producers",
+      "schema": "issuer",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "producer_code": {
+          "name": "producer_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "product": {
+          "name": "product",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "district_id": {
+          "name": "district_id",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "land_size_acres": {
+          "name": "land_size_acres",
+          "type": "numeric(6, 2)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "capacity_g": {
+          "name": "capacity_g",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "gi_eligible": {
+          "name": "gi_eligible",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "smallholder": {
+          "name": "smallholder",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "period_year": {
+          "name": "period_year",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "grower_phone": {
+          "name": "grower_phone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "grower_pk": {
+          "name": "grower_pk",
+          "type": "char(64)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "grower_secret": {
+          "name": "grower_secret",
+          "type": "char(64)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cred_salt": {
+          "name": "cred_salt",
+          "type": "char(64)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cred_commit": {
+          "name": "cred_commit",
+          "type": "char(64)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "producer_key": {
+          "name": "producer_key",
+          "type": "char(64)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "leaf_index": {
+          "name": "leaf_index",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "issuer_id": {
+          "name": "issuer_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revoked": {
+          "name": "revoked",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "ai_check": {
+          "name": "ai_check",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "midnight_tx": {
+          "name": "midnight_tx",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "producers_producer_code_unique": {
+          "name": "producers_producer_code_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "producer_code"
+          ]
+        },
+        "producers_cred_commit_unique": {
+          "name": "producers_cred_commit_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "cred_commit"
+          ]
+        },
+        "producers_producer_key_unique": {
+          "name": "producers_producer_key_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "producer_key"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "capacity_positive": {
+          "name": "capacity_positive",
+          "value": "\"issuer\".\"producers\".\"capacity_g\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "exporter.purchases": {
+      "name": "purchases",
+      "schema": "exporter",
+      "columns": {
+        "delivery_id": {
+          "name": "delivery_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "exporter_id": {
+          "name": "exporter_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "purchased_at": {
+          "name": "purchased_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "purchases_delivery_id_deliveries_id_fk": {
+          "name": "purchases_delivery_id_deliveries_id_fk",
+          "tableFrom": "purchases",
+          "tableTo": "deliveries",
+          "schemaTo": "collector",
+          "columnsFrom": [
+            "delivery_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "ops.sms_messages": {
+      "name": "sms_messages",
+      "schema": "ops",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "phone": {
+          "name": "phone",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "direction": {
+          "name": "direction",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "body": {
+          "name": "body",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "delivery_id": {
+          "name": "delivery_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {
+    "collector": "collector",
+    "exporter": "exporter",
+    "issuer": "issuer",
+    "ops": "ops"
+  },
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

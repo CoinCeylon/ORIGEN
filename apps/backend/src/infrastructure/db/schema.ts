@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
-  bigint, boolean, char, check, date, index, integer, jsonb, numeric, pgSchema, smallint, text, timestamp, uuid,
+  bigint, boolean, char, check, date, index, integer, jsonb, numeric, pgSchema, primaryKey, smallint, text, timestamp, uuid,
 } from 'drizzle-orm/pg-core';
 
 /** One Postgres schema per simulated organisation (design §10.1). */
@@ -107,3 +107,54 @@ export const certificates = issuer.table('certificates', {
   cardanoTx: text('cardano_tx'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index('certificates_holder_idx').on(t.holderId)]);
+
+export const exporter = pgSchema('exporter');
+
+/** Exporters. Public key published on Cardano (exp.reg) so buyers can check batch signatures. */
+export const exporters = exporter.table('exporters', {
+  id: text('id').primaryKey(),
+  ed25519Pk: char('ed25519_pk', { length: 64 }).notNull(),
+  // TODO(M2): move to the encrypted key store.
+  ed25519Sk: char('ed25519_sk', { length: 64 }).notNull(),
+  cardanoTx: text('cardano_tx'),
+});
+
+/** Deliveries bought from a collector. Real mode also copies the (encrypted) delivery opening. */
+export const purchases = exporter.table('purchases', {
+  deliveryId: uuid('delivery_id').primaryKey().references(() => deliveries.id),
+  exporterId: text('exporter_id').notNull(),
+  purchasedAt: timestamp('purchased_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const batches = exporter.table('batches', {
+  id: text('id').primaryKey(),
+  exporterId: text('exporter_id').notNull(),
+  product: text('product').notNull(),
+  weightG: bigint('weight_g', { mode: 'number' }).notNull(),
+  destination: text('destination').notNull(),
+  lossBp: integer('loss_bp').notNull(),
+  status: text('status').notNull(),
+  claims: jsonb('claims'),
+  checks: jsonb('checks'),
+  certResultsHash: char('cert_results_hash', { length: 64 }),
+  batchIdHash: char('batch_id_hash', { length: 64 }).notNull().unique(),
+  fingerprint: char('fingerprint', { length: 64 }),
+  midnightTx: text('midnight_tx'),
+  cardanoTx: text('cardano_tx'),
+  failureCode: text('failure_code'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index('batches_exporter_status_idx').on(t.exporterId, t.status)]);
+
+/** Second, database-level guard against reuse: a delivery and a nullifier appear once, ever. */
+export const batchDeliveries = exporter.table('batch_deliveries', {
+  batchId: text('batch_id').notNull().references(() => batches.id),
+  deliveryId: uuid('delivery_id').notNull().unique().references(() => deliveries.id),
+  slot: smallint('slot').notNull(),
+  nullifier: char('nullifier', { length: 64 }).unique(),
+}, (t) => [primaryKey({ columns: [t.batchId, t.slot] }), check('slot_range', sql`${t.slot} between 0 and 9`)]);
+
+export const batchCertificates = exporter.table('batch_certificates', {
+  batchId: text('batch_id').notNull().references(() => batches.id),
+  certId: text('cert_id').notNull().references(() => certificates.certId),
+}, (t) => [primaryKey({ columns: [t.batchId, t.certId] })]);

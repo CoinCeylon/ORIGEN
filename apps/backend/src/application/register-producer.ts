@@ -56,3 +56,19 @@ export async function registerProducer(deps: Deps, issuerId: string, req: Regist
     midnightTx: tx.txId,
   };
 }
+
+/** GI issuer revokes a producer: Midnight revoked set + public cred.rev record (design §8.3). */
+export async function revokeProducer(deps: Deps, issuerId: string, producerCode: string) {
+  const p = await deps.store.findProducer(producerCode);
+  if (!p || p.issuerId !== issuerId) throw new DomainError('NOT_FOUND', `Unknown producer ${producerCode}`);
+  if (p.revoked) throw new DomainError('BAD_STATE', 'Already revoked');
+  const revocationCode = h('cop:rev', p.credCommit);
+  const mn = await deps.ports.origin.revokeCredential({ revocationCode });
+  // TODO(M2): sign cred.rev with the GI issuer's Ed25519 key.
+  const ada = await deps.ports.registry.publish(
+    { v: 1, t: 'cred.rev', sim: true, rc: revocationCode, iss: issuerId, d: new Date().toISOString().slice(0, 10) },
+    'backend',
+  );
+  await deps.store.updateProducer(producerCode, { revoked: true });
+  return { midnightTx: mn.txId, cardanoTx: ada.txId };
+}

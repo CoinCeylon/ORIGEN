@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { RULEBOOKS } from '@cop/shared';
+import { OriginProofError } from '../../application/ports';
 import type {
-  AnomalyPort, ChainRecord, DocumentStorePort, OriginLedgerPort, PublicRegistryPort, RegistryRecord, Signer,
+  AnomalyPort, ChainRecord, MidnightBatchInput, MidnightBatchRecord, DocumentStorePort, OriginLedgerPort, PublicRegistryPort, RegistryRecord, Signer,
 } from '../../application/ports';
 
 const fakeTx = (prefix: string) => `${prefix}_${randomBytes(16).toString('hex')}`;
@@ -10,8 +11,12 @@ const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** In-memory stand-in for the Midnight contract. Same interface as the real adapter. */
 export class MockOriginLedger implements OriginLedgerPort {
   readonly kind = 'mock' as const;
+  readonly contractAddress = 'mock-origin-contract';
   readonly credentials: string[] = [];
   readonly deliveries: string[] = [];
+  readonly revoked = new Set<string>();
+  readonly spent = new Set<string>();
+  readonly batches = new Map<string, MidnightBatchRecord>();
 
   constructor(private readonly latencyMs = 0) {}
 
@@ -25,6 +30,28 @@ export class MockOriginLedger implements OriginLedgerPort {
     await delay(this.latencyMs);
     this.deliveries.push(input.deliveryCommit);
     return { txId: fakeTx('mn'), leafIndex: this.deliveries.length - 1 };
+  }
+
+  async revokeCredential(input: { revocationCode: string }) {
+    await delay(this.latencyMs);
+    this.revoked.add(input.revocationCode);
+    return { txId: fakeTx('mn') };
+  }
+
+  async createBatch({ nullifiers, ...record }: MidnightBatchInput) {
+    await delay(this.latencyMs * 3); // proving is the slow step
+    if (new Set(nullifiers).size !== nullifiers.length || nullifiers.some((n) => this.spent.has(n))) {
+      throw new OriginProofError('DELIVERY_REUSED', 'A delivery nullifier is already spent');
+    }
+    if (this.batches.has(record.batchIdHash)) throw new OriginProofError('PROOF_FAILED', 'Batch ID already used');
+    nullifiers.forEach((n) => this.spent.add(n));
+    const txId = fakeTx('mn');
+    this.batches.set(record.batchIdHash, { ...record, txId });
+    return { txId };
+  }
+
+  async readBatch(batchIdHash: string) {
+    return this.batches.get(batchIdHash) ?? null;
   }
 }
 

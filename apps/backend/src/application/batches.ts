@@ -1,0 +1,154 @@
+import { chunk64, payloadHash, signHash } from '@cop/crypto';
+import { Product, RULEBOOKS, overallResult, type BatchRequest, type CheckResult, type PublicClaims } from '@cop/shared';
+import { assertTransition, computeClaims, originPreChecks, type BatchInput } from '../domain/batch-rules';
+import { DomainError } from '../domain/errors';
+import { h } from '../infrastructure/hashing';
+import { verifyCertificates } from './certificates';
+import type { Deps } from './deps';
+import { ensureExporter } from './exporters';
+import { OriginProofError } from './ports';
+import type { BatchRow } from './store';
+
+export const batchIdHash = (batchId: string) => h('cop:bid', batchId);
+
+async function moveTo(deps: Deps, batch: BatchRow, to: BatchRow['status'], patch: Partial<BatchRow> = {}) {
+  assertTransition(batch.status, to);
+  await deps.store.updateBatch(batch.id, { ...patch, status: to });
+  Object.assign(batch, patch, { status: to });
+}
+
+/** Flow 13.5 step 1: exporter creates a draft. */
+export async function createBatchDraft(deps: Deps, exporterId: string, req: BatchRequest) {
+  const rulebook = RULEBOOKS[req.product];
+  if (!rulebook) throw new DomainError('NOT_FOUND', `No rulebook for ${req.product}`);
+  if (await deps.store.findBatch(req.batchId)) throw new DomainError('DUPLICATE', `Batch ${req.batchId} exists`);
+  if (new Set(req.deliveryIds).size !== req.deliveryIds.length) {
+    throw new DomainError('DELIVERY_REUSED', 'The same delivery appears twice in this batch'); // A3
+  }
+  for (const id of req.deliveryIds) {
+    if ((await deps.store.purchaser(id)) !== exporterId) throw new DomainError('DELIVERY_UNKNOWN', `Delivery ${id} is not yours`);
+    if (await deps.store.batchOfDelivery(id)) throw new DomainError('DELIVERY_REUSED', `Delivery ${id} is already in a batch`); // A2
+  }
+  for (const id of req.certificateIds) {
+    if (!(await deps.store.findCertificate(id))) throw new DomainError('NOT_FOUND', `Unknown certificate ${id}`);
+  }
+  await deps.store.insertBatch({
+    id: req.batchId, exporterId, product: req.product, weightG: req.weightG, destination: req.destination,
+    lossBp: rulebook.lossAllowanceBp, status: 'draft', claims: null, checks: null, certResultsHash: null,
+    batchIdHash: batchIdHash(req.batchId), fingerprint: null, midnightTx: null, cardanoTx: null, failureCode: null,
+  }, req.deliveryIds, req.certificateIds);
+  return { batchId: req.batchId, status: 'draft' as const };
+}
+
+/** Private view of each delivery in the batch, for the pre-checks and the claims. */
+async function loadInputs(deps: Deps, batch: BatchRow): Promise<(BatchInput & { deliverySecret: string | null })[]> {
+  const out = [];
+  for (const link of await deps.store.batchLinks(batch.id)) {
+    const d = await deps.store.findDelivery(link.deliveryId);
+    const p = d ? await deps.store.findProducer(d.producerCode) : null;
+    if (!d || !p) throw new DomainError('DELIVERY_UNKNOWN', `Delivery ${link.deliveryId} missing`);
+    out.push({
+      deliveryId: d.id, ownedByExporter: (await deps.store.purchaser(d.id)) === batch.exporterId, status: d.status,
+      usedInOtherBatch: (await deps.store.batchOfDelivery(d.id)) !== batch.id, grams: d.grams, product: p.product,
+      producerKey: p.producerKey, districtId: p.districtId, giEligible: p.giEligible, smallholder: p.smallholder,
+      revoked: p.revoked, deliverySecret: d.deliverySecret,
+    });
+  }
+  return out;
+}
+
+/** Flow 13.5 step 2: validate (fast, readable errors), then hand over to the proving job. */
+export async function submitBatch(deps: Deps, exporterId: string, batchId: string) {
+  const batch = await deps.store.findBatch(batchId);
+  if (!batch || batch.exporterId !== exporterId) throw new DomainError('NOT_FOUND', `Unknown batch ${batchId}`);
+  await moveTo(deps, batch, 'validating');
+
+  const rulebook = RULEBOOKS[batch.product]!;
+  const inputs = await loadInputs(deps, batch);
+  const originFailures = originPreChecks(batch.product, batch.weightG, batch.lossBp, inputs);
+  const certChecks = await verifyCertificates(deps, {
+    certIds: await deps.store.batchCertificateIds(batch.id), exporterId, product: Product.parse(batch.product), batchId,
+  });
+  const checks: CheckResult[] = [...originFailures, ...certChecks];
+
+  if (overallResult(checks) === 'not_satisfied') {
+    const first = checks.find((c) => c.state !== 'valid' && c.state !== 'insufficient_evidence')!;
+    await moveTo(deps, batch, 'rejected', { checks, failureCode: first.reasonCode });
+    await deps.store.releaseDeliveries(batch.id);
+    return { batchId, status: batch.status, failureCode: first.reasonCode, checks };
+  }
+
+  const claims = computeClaims(rulebook, batch.weightG, inputs);
+  await moveTo(deps, batch, 'proving', { checks: certChecks, claims, certResultsHash: payloadHash(certChecks) });
+  deps.schedule('proveAndPublish', () => proveAndPublish(deps, batchId));
+  return { batchId, status: batch.status };
+}
+
+/** Flow 13.5 steps 3–6: background job. Proof on Midnight, then the signed batch certificate on Cardano. */
+export async function proveAndPublish(deps: Deps, batchId: string) {
+  const batch = (await deps.store.findBatch(batchId))!;
+  const inputs = await loadInputs(deps, batch);
+  const claims = batch.claims as PublicClaims;
+
+  // --- Midnight: createBatch -------------------------------------------------
+  const nullifiers = inputs.map((d) => h('cop:nul', d.deliverySecret ?? ''));
+  const fingerprint = h('cop:batch', batch.batchIdHash, batch.product, batch.weightG,
+    payloadHash(claims), batch.certResultsHash ?? '', h('cop:nroot', ...[...nullifiers].sort()));
+  const districtsMask = inputs.reduce((m, d) => m | (1 << d.districtId), 0);
+  const smallholderCount = new Set(inputs.filter((d) => d.smallholder).map((d) => d.producerKey)).size;
+
+  let midnightTx: string;
+  try {
+    ({ txId: midnightTx } = await deps.ports.origin.createBatch({
+      batchIdHash: batch.batchIdHash, product: batch.product, weightG: batch.weightG, fingerprint, nullifiers,
+      producerCount: claims.producerCount, districtsMask, smallholderCount, certResultsHash: batch.certResultsHash ?? '',
+    }));
+  } catch (err) {
+    const code = err instanceof OriginProofError ? err.code : 'PROOF_FAILED';
+    await moveTo(deps, batch, 'failed_proof', { failureCode: code });
+    await deps.store.releaseDeliveries(batch.id);
+    return;
+  }
+  for (const [i, d] of inputs.entries()) await deps.store.setNullifier(batch.id, d.deliveryId, nullifiers[i]!);
+  await moveTo(deps, batch, 'midnight_recorded', { midnightTx, fingerprint });
+
+  // --- Cardano: exporter-signed batch certificate (design §8.3 "batch") -------
+  await moveTo(deps, batch, 'publishing');
+  const exporter = await ensureExporter(deps, batch.exporterId);
+  const certChecks = (batch.checks as CheckResult[]) ?? [];
+  const certIds = await deps.store.batchCertificateIds(batch.id);
+  const record: Record<string, unknown> = {
+    v: 1, t: 'batch', sim: true, bid: batch.id, prod: batch.product, wg: batch.weightG,
+    dist: claims.districts, pc: claims.producerCount, shp: claims.smallholderShareBp, gi: claims.giBacked,
+    fp: fingerprint, mn: { c: deps.ports.origin.contractAddress, tx: midnightTx },
+    certs: await Promise.all(certIds.map(async (cid) => ({
+      typ: (await deps.store.findCertificate(cid))?.type,
+      cid,
+      res: certChecks.find((c) => c.name.includes(cid))?.state ?? 'unused',
+    }))),
+    exp: batch.exporterId,
+  };
+  record.sig = chunk64(await signHash(payloadHash(record), exporter.ed25519Sk));
+
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const { txId } = await deps.ports.registry.publish(record as { t: string }, 'exporter');
+      await moveTo(deps, batch, 'published', { cardanoTx: txId });
+      return;
+    } catch {
+      if (batch.status === 'publishing') await moveTo(deps, batch, 'publish_retry');
+    }
+  }
+  await moveTo(deps, batch, 'failed_publish', { failureCode: 'CARDANO_RECORD_MISSING' });
+}
+
+export async function getBatch(deps: Deps, exporterId: string, batchId: string, webOrigin: string) {
+  const b = await deps.store.findBatch(batchId);
+  if (!b || b.exporterId !== exporterId) throw new DomainError('NOT_FOUND', `Unknown batch ${batchId}`);
+  return {
+    batchId: b.id, status: b.status, product: b.product, weightKg: b.weightG / 1000, destination: b.destination,
+    claims: b.claims, checks: b.checks, failureCode: b.failureCode, midnightTx: b.midnightTx, cardanoTx: b.cardanoTx,
+    deliveries: (await deps.store.batchLinks(b.id)).length,
+    verifyUrl: b.status === 'published' ? `${webOrigin}/verify/${encodeURIComponent(b.id)}` : null,
+  };
+}

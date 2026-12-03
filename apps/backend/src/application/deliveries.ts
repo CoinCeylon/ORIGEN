@@ -91,3 +91,17 @@ export async function recordDeliveryOnChain(deps: Deps, deliveryId: string) {
     status: 'recorded', deliverySecret, deliveryCommit, leafIndex: tx.leafIndex, midnightTx: tx.txId,
   });
 }
+
+/** Collector sells recorded deliveries to an exporter (design §9.5 step 5). */
+export async function transferDeliveries(deps: Deps, collectorId: string, deliveryIds: string[], exporterId: string) {
+  for (const id of deliveryIds) {
+    const d = await deps.store.findDelivery(id);
+    if (!d || d.collectorId !== collectorId) throw new DomainError('DELIVERY_UNKNOWN', `Unknown delivery ${id}`);
+    if (d.status !== 'recorded') throw new DomainError('BAD_STATE', `Delivery ${d.deliveryCode} is ${d.status}, not recorded`);
+  }
+  for (const id of deliveryIds) {
+    await deps.store.insertPurchase(id, exporterId);
+    await deps.store.updateDelivery(id, { status: 'transferred' });
+  }
+  return { count: deliveryIds.length };
+}

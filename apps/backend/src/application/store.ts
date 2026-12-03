@@ -31,6 +31,17 @@ export type CertificateRow = {
   signature: string; status: 'active' | 'revoked' | 'suspended'; cardanoTx: string | null;
 };
 
+export type ExporterRow = { id: string; ed25519Pk: string; ed25519Sk: string; cardanoTx: string | null };
+
+export type BatchRow = {
+  id: string; exporterId: string; product: string; weightG: number; destination: string; lossBp: number;
+  status: import('@cop/shared').BatchStatus; claims: unknown; checks: unknown; certResultsHash: string | null;
+  batchIdHash: string; fingerprint: string | null; midnightTx: string | null; cardanoTx: string | null;
+  failureCode: string | null;
+};
+
+export type BatchLink = { deliveryId: string; slot: number; nullifier: string | null };
+
 /** Repository port: everything the use cases need from the database. */
 export interface Store {
   insertProducer(p: ProducerRow): Promise<void>;
@@ -59,6 +70,27 @@ export interface Store {
   listCertificatesByIssuer(issuerId: string): Promise<CertificateRow[]>;
   listCertificatesByHolder(holderId: string): Promise<CertificateRow[]>;
   countCertificates(): Promise<number>;
+
+  updateProducer(code: string, patch: Partial<Omit<ProducerRow, 'producerCode'>>): Promise<void>;
+
+  insertExporter(e: ExporterRow): Promise<void>;
+  findExporter(id: string): Promise<ExporterRow | null>;
+
+  insertPurchase(deliveryId: string, exporterId: string): Promise<void>;
+  /** Exporter that bought this delivery, if any. */
+  purchaser(deliveryId: string): Promise<string | null>;
+  /** Purchased deliveries not yet in any batch. */
+  availableDeliveries(exporterId: string): Promise<DeliveryRow[]>;
+
+  insertBatch(b: BatchRow, deliveryIds: string[], certIds: string[]): Promise<void>;
+  findBatch(id: string): Promise<BatchRow | null>;
+  updateBatch(id: string, patch: Partial<Omit<BatchRow, 'id'>>): Promise<void>;
+  batchLinks(batchId: string): Promise<BatchLink[]>;
+  batchOfDelivery(deliveryId: string): Promise<string | null>;
+  setNullifier(batchId: string, deliveryId: string, nullifier: string): Promise<void>;
+  /** A rejected or failed batch gives its deliveries back. */
+  releaseDeliveries(batchId: string): Promise<void>;
+  batchCertificateIds(batchId: string): Promise<string[]>;
 
   insertSms(m: Omit<SmsRow, 'id' | 'createdAt'>): Promise<void>;
   listSms(phone: string): Promise<SmsRow[]>;

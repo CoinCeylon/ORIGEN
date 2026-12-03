@@ -1,7 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { RegisterProducerRequest } from '@cop/shared';
 import type { Deps } from '../../application/deps';
-import { registerProducer } from '../../application/register-producer';
+import { registerProducer, revokeProducer } from '../../application/register-producer';
+import { z } from 'zod';
 import { requireRole } from '../auth';
 
 export async function credentialRoutes(app: FastifyInstance, { deps }: { deps: Deps }) {
@@ -19,5 +20,10 @@ export async function credentialRoutes(app: FastifyInstance, { deps }: { deps: D
       landSizeAcres: p.landSizeAcres, capacityKg: p.capacityG / 1000, giEligible: p.giEligible,
       smallholder: p.smallholder, revoked: p.revoked, midnightTx: p.midnightTx,
     }));
+  });
+
+  app.post('/credentials/:code/revoke', { preHandler: requireRole('gi_issuer') }, async (req) => {
+    const { code } = z.object({ code: z.string() }).parse(req.params);
+    return revokeProducer(deps, req.user.partyId, code);
   });
 }
