@@ -1,0 +1,93 @@
+import { RULEBOOKS, type ProposeDeliveryRequest } from '@cop/shared';
+import { DomainError } from '../domain/errors';
+import { assertWithinCapacity, remainingBp } from '../domain/capacity';
+import { h, randomHex32 } from '../infrastructure/hashing';
+import type { Deps } from './deps';
+
+/** Flow 13.3 step 1–2: collector proposes a delivery; grower gets an SMS. */
+export async function proposeDelivery(deps: Deps, collectorId: string, req: ProposeDeliveryRequest) {
+  const producer = await deps.store.findProducer(req.producerCode);
+  if (!producer) throw new DomainError('NOT_FOUND', `Unknown producer ${req.producerCode}`);
+  if (producer.revoked) throw new DomainError('CREDENTIAL_REVOKED', 'Producer registration is revoked');
+  const year = Number(RULEBOOKS[producer.product]?.period.current);
+  if (producer.periodYear !== year) throw new DomainError('CREDENTIAL_REVOKED', 'Credential is for another period');
+
+  // Fast pre-check against the private DB. The circuit re-checks this later.
+  const used = await deps.store.openGrams(producer.producerCode);
+  assertWithinCapacity(used, req.grams, producer.capacityG);
+
+  const delivery = await deps.store.insertDelivery({
+    deliveryCode: `D-${randomHex32().slice(0, 8).toUpperCase()}`,
+    producerCode: producer.producerCode, collectorId, grams: req.grams, deliveryDate: req.date,
+    status: 'pending', deliverySecret: null, deliveryCommit: null, leafIndex: null,
+    midnightTx: null, failureCode: null,
+  });
+
+  await deps.store.insertSms({
+    phone: producer.growerPhone, direction: 'out', deliveryId: delivery.id,
+    body: `Delivery ${delivery.deliveryCode}: ${req.grams / 1000} kg to ${collectorId} on ${req.date}. ` +
+      'Reply 1 to confirm, 2 to reject.',
+  });
+
+  return {
+    deliveryId: delivery.id,
+    deliveryCode: delivery.deliveryCode,
+    status: delivery.status,
+    remainingPct: remainingBp(used + req.grams, producer.capacityG) / 100,
+  };
+}
+
+/** Flow 13.3 step 3: grower replies "1" or "2" by (simulated) SMS. */
+export async function handleSmsReply(deps: Deps, phone: string, body: string) {
+  await deps.store.insertSms({ phone, direction: 'in', body, deliveryId: null });
+  const reply = (text: string) => deps.store.insertSms({ phone, direction: 'out', body: text, deliveryId: null });
+
+  const producer = await deps.store.findProducerByPhone(phone);
+  if (!producer) return { handled: false as const };
+  const delivery = await deps.store.latestPendingDelivery(producer.producerCode);
+  if (!delivery) {
+    await reply('No delivery is waiting for your confirmation.');
+    return { handled: false as const };
+  }
+
+  const answer = body.trim();
+  if (answer === '1') {
+    await deps.store.updateDelivery(delivery.id, { status: 'confirmed' });
+    await reply(`Thank you. ${delivery.deliveryCode} confirmed.`);
+    deps.schedule('recordDelivery', () => recordDeliveryOnChain(deps, delivery.id));
+    return { handled: true as const, deliveryId: delivery.id, status: 'confirmed' as const };
+  }
+  if (answer === '2') {
+    await deps.store.updateDelivery(delivery.id, { status: 'rejected', failureCode: 'GROWER_NOT_CONFIRMED' });
+    await reply(`${delivery.deliveryCode} rejected. The collector has been notified.`);
+    return { handled: true as const, deliveryId: delivery.id, status: 'rejected' as const };
+  }
+  await reply('Please reply 1 to confirm or 2 to reject.');
+  return { handled: false as const };
+}
+
+/** Flow 13.3 step 4–5: background job — prove and record the delivery on Midnight. */
+export async function recordDeliveryOnChain(deps: Deps, deliveryId: string) {
+  const delivery = await deps.store.findDelivery(deliveryId);
+  if (!delivery || delivery.status !== 'confirmed') return;
+  const producer = await deps.store.findProducer(delivery.producerCode);
+  const total = await deps.store.getTotal(delivery.producerCode);
+  if (!producer || !total) throw new DomainError('NOT_FOUND', 'Producer or total missing');
+
+  // Same rule the circuit asserts: old total + grams <= capacity.
+  assertWithinCapacity(total.totalG, delivery.grams, producer.capacityG);
+
+  const deliverySecret = randomHex32();
+  const newTotalG = total.totalG + delivery.grams;
+  const newSalt = randomHex32();
+  const newTotalCommit = h('cop:tot', producer.producerKey, newTotalG, newSalt);
+  const deliveryCommit = h('cop:dlv', deliverySecret, producer.producerKey, producer.credCommit,
+    delivery.grams, delivery.deliveryDate, delivery.collectorId);
+
+  const tx = await deps.ports.origin.recordDelivery({ deliveryCommit, producerKey: producer.producerKey });
+
+  await deps.store.saveTotal({ producerCode: producer.producerCode, totalG: newTotalG, totalSalt: newSalt, totalCommit: newTotalCommit });
+  await deps.store.updateDelivery(delivery.id, {
+    status: 'recorded', deliverySecret, deliveryCommit, leafIndex: tx.leafIndex, midnightTx: tx.txId,
+  });
+}

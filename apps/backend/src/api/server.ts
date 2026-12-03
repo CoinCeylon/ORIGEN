@@ -3,14 +3,17 @@ import cors from '@fastify/cors';
 import jwt from '@fastify/jwt';
 import { ZodError } from 'zod';
 import type { Config } from '../config';
-import type { Ports } from '../application/ports';
+import type { Deps } from '../application/deps';
 import { DomainError } from '../domain/errors';
 import { healthRoutes } from './routes/health';
 import { rulebookRoutes } from './routes/rulebooks';
 import { demoRoutes } from './routes/demo';
+import { credentialRoutes } from './routes/credentials';
+import { deliveryRoutes } from './routes/deliveries';
+import { smsRoutes } from './routes/sms';
 
 /** Builds the app without starting it, so tests can call app.inject(). */
-export async function buildServer(config: Config, ports: Ports) {
+export async function buildServer(config: Config, deps: Deps) {
   const app = Fastify({
     logger: {
       level: process.env.NODE_ENV === 'test' ? 'silent' : 'info',
@@ -27,15 +30,19 @@ export async function buildServer(config: Config, ports: Ports) {
       return reply.code(400).send({ error: 'VALIDATION', issues: err.issues });
     }
     if (err instanceof DomainError) {
-      return reply.code(422).send({ error: err.code, message: err.message });
+      const status = err.code === 'NOT_FOUND' ? 404 : err.code === 'DUPLICATE' ? 409 : 422;
+      return reply.code(status).send({ error: err.code, message: err.message });
     }
     req.log.error(err);
     return reply.code(500).send({ error: 'INTERNAL', message: 'Something went wrong' });
   });
 
-  await app.register(healthRoutes, { ports });
+  await app.register(healthRoutes, { ports: deps.ports });
   await app.register(rulebookRoutes);
   await app.register(demoRoutes);
+  await app.register(credentialRoutes, { deps });
+  await app.register(deliveryRoutes, { deps });
+  await app.register(smsRoutes, { deps });
 
   return app;
 }

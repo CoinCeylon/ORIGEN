@@ -1,21 +1,12 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { loadConfig } from '../src/config';
-import { buildServer } from '../src/api/server';
-import { MockAnomaly, MockOriginLedger, MockPublicRegistry } from '../src/infrastructure/mock/mock-ports';
+import { afterAll, describe, expect, it } from 'vitest';
+import { MockAnomaly } from '../src/infrastructure/mock/mock-ports';
+import { createTestApp } from './helpers';
 
-process.env.NODE_ENV = 'test';
-const config = loadConfig({ CHAIN_MODE: 'mock' });
-const app = await buildServer(config, {
-  origin: new MockOriginLedger(),
-  registry: new MockPublicRegistry(),
-  anomaly: new MockAnomaly(),
-});
-
-beforeAll(() => app.ready());
-afterAll(() => app.close());
+const { app, login: loginAs, close } = await createTestApp();
+afterAll(close);
 
 const login = async (role: string) =>
-  (await app.inject({ method: 'POST', url: '/demo/login', payload: { role, partyId: 'P1' } })).json().token as string;
+  (await loginAs(role, 'P1')).authorization.replace('Bearer ', '');
 
 describe('backend skeleton', () => {
   it('GET /health reports mock chains', async () => {

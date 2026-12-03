@@ -1,0 +1,58 @@
+import { RULEBOOKS, type RegisterProducerRequest } from '@cop/shared';
+import { DomainError } from '../domain/errors';
+import { isSmallholder } from '../domain/capacity';
+import { h, randomHex32 } from '../infrastructure/hashing';
+import type { Deps } from './deps';
+
+/** Flow 13.2: GI issuer registers a producer. */
+export async function registerProducer(deps: Deps, issuerId: string, req: RegisterProducerRequest) {
+  const rulebook = RULEBOOKS[req.product];
+  if (!rulebook) throw new DomainError('NOT_FOUND', `No rulebook for ${req.product}`);
+  if (!rulebook.districts.some((d) => d.id === req.districtId)) {
+    throw new DomainError('NOT_GI_ELIGIBLE', 'District is not in the GI area for this product');
+  }
+  if (await deps.store.findProducer(req.producerCode)) {
+    throw new DomainError('DUPLICATE', `Producer ${req.producerCode} already exists`);
+  }
+
+  // 1. AI sanity check on claimed capacity. Flagged claims need a written override.
+  const aiCheck = await deps.ports.anomaly.checkCapacity(req);
+  if (!aiCheck.ok && !req.overrideReason) {
+    throw new DomainError('AI_REVIEW_REQUIRED', aiCheck.reasons.join('; '));
+  }
+
+  // 2. Secrets and commitments (design §6.2). Only commitments go on-chain.
+  const periodYear = Number(rulebook.period.current);
+  const capacityG = Math.round(req.claimedCapacityKg * 1000);
+  const smallholder = isSmallholder(req.landSizeAcres);
+  const growerSecret = randomHex32();
+  const growerPk = h('cop:grower', growerSecret);
+  const credSalt = randomHex32();
+  const credCommit = h('cop:cred', req.producerCode, req.product, req.districtId, capacityG,
+    req.giEligible, smallholder, periodYear, issuerId, growerPk, credSalt);
+  const producerKey = h('cop:pkey', req.producerCode, periodYear);
+  const totalSalt = randomHex32();
+  const totalCommit = h('cop:tot', producerKey, 0, totalSalt);
+
+  // 3. Midnight: issueCredential (mock today).
+  const tx = await deps.ports.origin.issueCredential({ credCommit, producerKey });
+
+  // 4. Private records: issuer register + collector's running total starting at 0.
+  await deps.store.insertProducer({
+    producerCode: req.producerCode, product: req.product, districtId: req.districtId,
+    landSizeAcres: req.landSizeAcres, capacityG, giEligible: req.giEligible, smallholder, periodYear,
+    growerPhone: req.growerPhone, growerPk, growerSecret, credSalt, credCommit, producerKey,
+    leafIndex: tx.leafIndex, issuerId, revoked: false,
+    aiCheck: { ...aiCheck, overrideReason: req.overrideReason ?? null }, midnightTx: tx.txId,
+  });
+  await deps.store.saveTotal({ producerCode: req.producerCode, totalG: 0, totalSalt, totalCommit });
+
+  return {
+    producerCode: req.producerCode,
+    credCommit,
+    capacityKg: capacityG / 1000,
+    qrPayload: JSON.stringify({ p: req.producerCode, n: randomHex32().slice(0, 16) }),
+    aiCheck,
+    midnightTx: tx.txId,
+  };
+}
