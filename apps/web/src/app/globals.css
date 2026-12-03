@@ -1,0 +1,16 @@
+@import "tailwindcss";
+
+@theme {
+  --color-leaf-50: #f1f7ee;
+  --color-leaf-100: #dcebd3;
+  --color-leaf-600: #3f7a2c;
+  --color-leaf-700: #2f5f20;
+  --color-bark-50: #faf4ee;
+  --color-bark-100: #f1e3d3;
+  --color-bark-600: #8a4b1f;
+  --color-bark-800: #5a2f12;
+}
+
+body {
+  @apply bg-stone-50 text-stone-900 antialiased;
+}

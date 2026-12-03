@@ -10,7 +10,8 @@
     "lint": "tsc --noEmit",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "tsx src/infrastructure/db/migrate.ts"
+    "db:migrate": "tsx src/infrastructure/db/migrate.ts",
+    "dev:memory": "tsx watch src/dev-memory.ts"
   },
   "dependencies": {
     "@cop/shared": "workspace:*",

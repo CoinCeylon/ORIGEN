@@ -1,0 +1,91 @@
+'use client';
+import type {
+  BatchRequest, CheckResult, IssueCertificateRequest, ProposeDeliveryRequest, RegisterProducerRequest, Role,
+  Rulebook, VerifyResult,
+} from '@cop/shared';
+import { getSession } from './session';
+
+/** The one typed API client. Components never call fetch directly. */
+const BASE = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
+
+export class ApiError extends Error {
+  constructor(public readonly status: number, public readonly code: string, message: string) {
+    super(message);
+  }
+}
+
+async function request<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  const token = getSession()?.token;
+  const res = await fetch(`${BASE}${path}`, {
+    method: init.method ?? 'GET',
+    headers: {
+      ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    },
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const issues = Array.isArray(data.issues) ? `: ${data.issues.map((i: { path: string[]; message: string }) => `${i.path.join('.')} ${i.message}`).join(', ')}` : '';
+    throw new ApiError(res.status, data.error ?? 'ERROR', (data.message ?? data.error ?? res.statusText) + issues);
+  }
+  return data as T;
+}
+
+export type Producer = {
+  producerCode: string; product: string; districtId: number; landSizeAcres: number; capacityKg: number;
+  giEligible: boolean; smallholder: boolean; revoked: boolean; growerPhone: string; midnightTx: string | null;
+};
+export type Delivery = {
+  id: string; deliveryCode: string; producerCode: string; grams: number; deliveryDate: string; status: string;
+  midnightTx: string | null; failureCode: string | null;
+};
+export type Sms = { id: string; direction: 'in' | 'out'; body: string; createdAt: string };
+export type CertificateView = {
+  certId: string; type: string; issuerId: string; holderId: string; product: string;
+  scope: { kind: 'exporter' } | { kind: 'consignment'; batchId: string };
+  validFrom: string; validUntil: string; status: string; cardanoTx: string | null;
+};
+export type AvailableDelivery = { deliveryId: string; deliveryCode: string; grams: number; date: string };
+export type BatchView = {
+  batchId: string; status: string; weightKg: number; destination: string; failureCode: string | null;
+  checks: CheckResult[] | null; midnightTx: string | null; cardanoTx: string | null; deliveries: number;
+  verifyUrl: string | null;
+};
+
+export const api = {
+  login: (role: Role, partyId: string) =>
+    request<{ token: string }>('/demo/login', { method: 'POST', body: { role, partyId } }),
+  health: () => request<{ ok: boolean; chain: { midnight: string; cardano: string } }>('/health'),
+  rulebook: (product: string) => request<Rulebook>(`/rulebooks/${product}`),
+
+  createIssuer: (body: { issuerId: string; role: string; name: string; product: string }) =>
+    request<{ issuerId: string }>('/issuers', { method: 'POST', body }),
+
+  producers: () => request<Producer[]>('/credentials'),
+  registerProducer: (body: RegisterProducerRequest) =>
+    request<{ producerCode: string; capacityKg: number; aiCheck: { ok: boolean; reasons: string[] } }>('/credentials', { method: 'POST', body }),
+  revokeProducer: (code: string) => request(`/credentials/${encodeURIComponent(code)}/revoke`, { method: 'POST', body: {} }),
+
+  deliveries: () => request<Delivery[]>('/deliveries'),
+  proposeDelivery: (body: ProposeDeliveryRequest) =>
+    request<{ deliveryCode: string; remainingPct: number }>('/deliveries', { method: 'POST', body }),
+  transfer: (deliveryIds: string[], exporterId: string) =>
+    request<{ count: number }>('/deliveries/transfer', { method: 'POST', body: { deliveryIds, exporterId } }),
+
+  sms: (phone: string) => request<Sms[]>(`/sms/${encodeURIComponent(phone)}`),
+  smsReply: (phone: string, body: string) => request('/sms/inbound', { method: 'POST', body: { phone, body } }),
+
+  issuedCertificates: () => request<CertificateView[]>('/certificates'),
+  issueCertificate: (body: IssueCertificateRequest) => request<CertificateView>('/certificates', { method: 'POST', body }),
+  setCertificateStatus: (id: string, status: string) =>
+    request(`/certificates/${encodeURIComponent(id)}/status`, { method: 'POST', body: { status } }),
+
+  heldCertificates: () => request<CertificateView[]>('/exporter/certificates'),
+  availableDeliveries: () => request<AvailableDelivery[]>('/exporter/deliveries'),
+  createBatch: (body: BatchRequest) => request<{ batchId: string }>('/batches', { method: 'POST', body }),
+  submitBatch: (id: string) => request<{ status: string }>(`/batches/${encodeURIComponent(id)}/submit`, { method: 'POST', body: {} }),
+  batch: (id: string) => request<BatchView>(`/batches/${encodeURIComponent(id)}`),
+
+  verify: (batchId: string) => request<VerifyResult>(`/verify/${encodeURIComponent(batchId)}`),
+};

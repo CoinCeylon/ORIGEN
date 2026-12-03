@@ -19,6 +19,13 @@ pnpm db:up                   # Postgres 16 on :5432 with schemas issuer, collect
 cp apps/backend/.env.example apps/backend/.env
 ```
 
+## Run the whole flow (mock chains)
+```bash
+pnpm db:up                                   # or skip Docker: pnpm --filter @cop/backend dev:memory
+pnpm dev                                     # backend :4000 + web :3000
+```
+Open http://localhost:3000 → "Create demo issuers" → follow the 8 steps on the home page.
+
 ## Everyday commands
 | Command | Does |
 |---|---|

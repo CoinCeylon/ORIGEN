@@ -18,7 +18,7 @@ export async function credentialRoutes(app: FastifyInstance, { deps }: { deps: D
     return rows.map((p) => ({
       producerCode: p.producerCode, product: p.product, districtId: p.districtId,
       landSizeAcres: p.landSizeAcres, capacityKg: p.capacityG / 1000, giEligible: p.giEligible,
-      smallholder: p.smallholder, revoked: p.revoked, midnightTx: p.midnightTx,
+      smallholder: p.smallholder, revoked: p.revoked, growerPhone: p.growerPhone, midnightTx: p.midnightTx,
     }));
   });
 
