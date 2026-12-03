@@ -1,0 +1,27 @@
+name: ceylon-origin-proof
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: cop
+      POSTGRES_PASSWORD: cop
+      POSTGRES_DB: cop
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cop -d cop"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # M1 adds here (Day 1, pinned tags from docs/VERSIONS.md, never :latest):
+  #   midnight-node, midnight-indexer, proof-server (port 6300)
+  # M3 adds here (Day 2):
+  #   ai (python:3.11-slim, port 8000)
+
+volumes:
+  pgdata:
