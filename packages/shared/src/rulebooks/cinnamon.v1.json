@@ -1,0 +1,29 @@
+{
+  "product": "cinnamon",
+  "version": 1,
+  "unit": "g",
+  "period": { "kind": "calendar-year", "current": "2026" },
+  "producerIssuerRole": "gi",
+  "credentialFields": ["producerCode", "product", "districtId", "capacityG", "giEligible", "smallholder", "periodYear", "issuerId", "growerPk"],
+  "requiredCertificates": [
+    { "anyOf": ["gi-mark-licence", "pcc-mark"], "scope": "exporter", "issuerRole": "edb", "required": true },
+    { "anyOf": ["slsi-inspection"], "scope": "consignment", "issuerRole": "slsi", "required": true }
+  ],
+  "lossAllowanceBp": 500,
+  "maxDeliveriesPerBatch": 10,
+  "districts": [
+    { "id": 0, "name": "Galle" },
+    { "id": 1, "name": "Matara" },
+    { "id": 2, "name": "Kalutara" },
+    { "id": 3, "name": "Ratnapura" },
+    { "id": 4, "name": "Hambantota" }
+  ],
+  "publicClaims": ["weight", "districts", "producerCount", "smallholderShare", "giBacked"],
+  "aiYieldRefKgPerAcre": [
+    { "district": 0, "low": 150, "high": 350 },
+    { "district": 1, "low": 150, "high": 350 },
+    { "district": 2, "low": 150, "high": 350 },
+    { "district": 3, "low": 120, "high": 300 },
+    { "district": 4, "low": 100, "high": 280 }
+  ]
+}
