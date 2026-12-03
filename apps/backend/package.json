@@ -19,7 +19,8 @@
     "fastify": "^5.12.8",
     "zod": "^4.6.7",
     "drizzle-orm": "0.45.4",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "@cop/crypto": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22",

@@ -11,6 +11,8 @@ import { demoRoutes } from './routes/demo';
 import { credentialRoutes } from './routes/credentials';
 import { deliveryRoutes } from './routes/deliveries';
 import { smsRoutes } from './routes/sms';
+import { issuerRoutes } from './routes/issuers';
+import { certificateRoutes } from './routes/certificates';
 
 /** Builds the app without starting it, so tests can call app.inject(). */
 export async function buildServer(config: Config, deps: Deps) {
@@ -43,6 +45,8 @@ export async function buildServer(config: Config, deps: Deps) {
   await app.register(credentialRoutes, { deps });
   await app.register(deliveryRoutes, { deps });
   await app.register(smsRoutes, { deps });
+  await app.register(issuerRoutes, { deps });
+  await app.register(certificateRoutes, { deps });
 
   return app;
 }

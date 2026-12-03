@@ -74,3 +74,36 @@ export const smsMessages = ops.table('sms_messages', {
   deliveryId: uuid('delivery_id'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** Simulated issuers. Public key is published on Cardano (iss.reg). */
+export const issuers = issuer.table('issuers', {
+  id: text('id').primaryKey(),
+  role: text('role', { enum: ['gi', 'edb', 'slsi', 'dea'] }).notNull(),
+  product: text('product').notNull(),
+  name: text('name').notNull(),
+  ed25519Pk: char('ed25519_pk', { length: 64 }).notNull(),
+  // TODO(M2): move to the encrypted key store (design §6.1); never in the DB in real mode.
+  ed25519Sk: char('ed25519_sk', { length: 64 }).notNull(),
+  status: text('status', { enum: ['active', 'suspended'] }).notNull().default('active'),
+  cardanoTx: text('cardano_tx'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Certificates issued by simulated issuers. The PDF lives in ./storage/<certId>.pdf. */
+export const certificates = issuer.table('certificates', {
+  certId: text('cert_id').primaryKey(),
+  type: text('type', { enum: ['gi-mark-licence', 'pcc-mark', 'slsi-inspection'] }).notNull(),
+  issuerId: text('issuer_id').notNull().references(() => issuers.id),
+  holderId: text('holder_id').notNull(),
+  product: text('product').notNull(),
+  scopeKind: text('scope_kind', { enum: ['exporter', 'consignment'] }).notNull(),
+  scopeBatchId: text('scope_batch_id'),
+  validFrom: date('valid_from', { mode: 'string' }).notNull(),
+  validUntil: date('valid_until', { mode: 'string' }).notNull(),
+  documentSha256: char('document_sha256', { length: 64 }).notNull(),
+  payloadSha256: char('payload_sha256', { length: 64 }).notNull(),
+  signature: char('signature', { length: 128 }).notNull(),
+  status: text('status', { enum: ['active', 'revoked', 'suspended'] }).notNull().default('active'),
+  cardanoTx: text('cardano_tx'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index('certificates_holder_idx').on(t.holderId)]);

@@ -13,10 +13,24 @@ export interface OriginLedgerPort {
   recordDelivery(input: { deliveryCommit: string; producerKey: string }): Promise<TxRef & { leafIndex: number }>;
 }
 
-/** Cardano: public registry, certificate fingerprints, batch certificates (M2). */
+/** Which wallet signed a Cardano transaction. Readers trust registry records only from 'admin'. */
+export type Signer = 'admin' | 'exporter' | 'backend';
+
+export type RegistryRecord = { t: string; [field: string]: unknown };
+export type ChainRecord = { txId: string; signer: Signer; seq: number; record: RegistryRecord };
+
+/** Cardano: public registry, certificate fingerprints, batch certificates (M2). Metadata label 20261. */
 export interface PublicRegistryPort {
   readonly kind: 'mock' | 'real';
-  publish(record: { t: string; [field: string]: unknown }): Promise<TxRef>;
+  publish(record: RegistryRecord, signer: Signer): Promise<TxRef>;
+  /** All records of one type, oldest first (seq = chain order). */
+  list(t: string): Promise<ChainRecord[]>;
+}
+
+/** Where certificate PDFs live (./storage locally). */
+export interface DocumentStorePort {
+  save(id: string, bytes: Uint8Array): Promise<void>;
+  read(id: string): Promise<Uint8Array | null>;
 }
 
 /** AI service: flags with reasons, never decides validity (M3). */
@@ -33,4 +47,5 @@ export interface Ports {
   origin: OriginLedgerPort;
   registry: PublicRegistryPort;
   anomaly: AnomalyPort;
+  documents: DocumentStorePort;
 }

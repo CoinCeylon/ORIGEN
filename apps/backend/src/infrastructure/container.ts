@@ -1,6 +1,7 @@
 import type { Config } from '../config';
 import type { Ports } from '../application/ports';
 import { MockAnomaly, MockOriginLedger, MockPublicRegistry } from './mock/mock-ports';
+import { FileDocumentStore } from './file-document-store';
 
 /**
  * Builds the set of ports for the current CHAIN_MODE.
@@ -14,5 +15,6 @@ export function buildPorts(config: Config): Ports {
     origin: new MockOriginLedger(300),
     registry: new MockPublicRegistry(300),
     anomaly: new MockAnomaly(),
+    documents: new FileDocumentStore(config.STORAGE_DIR),
   };
 }

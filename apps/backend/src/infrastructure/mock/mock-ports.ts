@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { RULEBOOKS } from '@cop/shared';
-import type { AnomalyPort, OriginLedgerPort, PublicRegistryPort } from '../../application/ports';
+import type {
+  AnomalyPort, ChainRecord, DocumentStorePort, OriginLedgerPort, PublicRegistryPort, RegistryRecord, Signer,
+} from '../../application/ports';
 
 const fakeTx = (prefix: string) => `${prefix}_${randomBytes(16).toString('hex')}`;
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -29,15 +31,20 @@ export class MockOriginLedger implements OriginLedgerPort {
 /** In-memory stand-in for Cardano metadata records under label 20261. */
 export class MockPublicRegistry implements PublicRegistryPort {
   readonly kind = 'mock' as const;
-  readonly records: { txId: string; record: { t: string } }[] = [];
+  readonly records: ChainRecord[] = [];
 
   constructor(private readonly latencyMs = 0) {}
 
-  async publish(record: { t: string; [field: string]: unknown }) {
+  async publish(record: RegistryRecord, signer: Signer) {
     await delay(this.latencyMs);
     const txId = fakeTx('ada');
-    this.records.push({ txId, record });
+    // structuredClone: what is on-chain can never change afterwards.
+    this.records.push({ txId, signer, seq: this.records.length, record: structuredClone(record) });
     return { txId };
+  }
+
+  async list(t: string) {
+    return this.records.filter((r) => r.record.t === t).map((r) => structuredClone(r));
   }
 }
 
@@ -62,4 +69,11 @@ export class MockAnomaly implements AnomalyPort {
       reasons: ok ? [] : [`Claimed ${input.claimedCapacityKg} kg is far outside the expected ${lo}–${hi} kg for this land`],
     };
   }
+}
+
+/** In-memory document store for tests. */
+export class MemoryDocumentStore implements DocumentStorePort {
+  readonly files = new Map<string, Uint8Array>();
+  async save(id: string, bytes: Uint8Array) { this.files.set(id, bytes); }
+  async read(id: string) { return this.files.get(id) ?? null; }
 }

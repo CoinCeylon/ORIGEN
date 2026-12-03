@@ -1,6 +1,8 @@
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
-import type { DeliveryRow, ProducerRow, SmsRow, Store, TotalRow } from '../../application/store';
+import type {
+  CertificateRow, DeliveryRow, IssuerRow, ProducerRow, SmsRow, Store, TotalRow,
+} from '../../application/store';
 import * as s from './schema';
 
 export type Db = PgDatabase<PgQueryResultHKT, typeof s>;
@@ -81,6 +83,47 @@ export class DrizzleStore implements Store {
       target: s.producerTotals.producerCode,
       set: { totalG: t.totalG, totalSalt: t.totalSalt, totalCommit: t.totalCommit, updatedAt: new Date() },
     });
+  }
+
+  async insertIssuer(i: IssuerRow) {
+    await this.db.insert(s.issuers).values(i);
+  }
+
+  async findIssuer(id: string) {
+    const [r] = await this.db.select().from(s.issuers).where(eq(s.issuers.id, id));
+    return (r as IssuerRow | undefined) ?? null;
+  }
+
+  async updateIssuer(id: string, patch: Partial<Omit<IssuerRow, 'id'>>) {
+    await this.db.update(s.issuers).set(patch).where(eq(s.issuers.id, id));
+  }
+
+  async insertCertificate(c: CertificateRow) {
+    await this.db.insert(s.certificates).values(c);
+  }
+
+  async findCertificate(certId: string) {
+    const [r] = await this.db.select().from(s.certificates).where(eq(s.certificates.certId, certId));
+    return (r as CertificateRow | undefined) ?? null;
+  }
+
+  async updateCertificate(certId: string, patch: Partial<Omit<CertificateRow, 'certId'>>) {
+    await this.db.update(s.certificates).set(patch).where(eq(s.certificates.certId, certId));
+  }
+
+  async listCertificatesByIssuer(issuerId: string) {
+    return (await this.db.select().from(s.certificates)
+      .where(eq(s.certificates.issuerId, issuerId)).orderBy(s.certificates.createdAt)) as CertificateRow[];
+  }
+
+  async listCertificatesByHolder(holderId: string) {
+    return (await this.db.select().from(s.certificates)
+      .where(eq(s.certificates.holderId, holderId)).orderBy(s.certificates.createdAt)) as CertificateRow[];
+  }
+
+  async countCertificates() {
+    const [r] = await this.db.select({ n: sql<string>`count(*)` }).from(s.certificates);
+    return Number(r?.n ?? 0);
   }
 
   async insertSms(m: Omit<SmsRow, 'id' | 'createdAt'>) {

@@ -14,6 +14,7 @@ const Env = z.object({
   CHAIN_MODE: z.enum(['mock', 'real']).default('mock'),
   DEMO_JWT_SECRET: z.string().min(8).default('dev-only-change-me'),
   AI_URL: z.string().default('http://localhost:8000'),
+  STORAGE_DIR: z.string().default('./storage'),
 });
 
 export type Config = z.infer<typeof Env>;
