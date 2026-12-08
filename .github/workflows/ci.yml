@@ -6,10 +6,28 @@ on:
     branches: [main]
 
 jobs:
-  lint-typecheck-test:
+  # contracts/origin: full compile (circuits + proving keys) and simulator tests.
+  contract:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-compact
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @cop/origin compile
+      - run: pnpm --filter @cop/origin exec vitest run
+
+  lint-typecheck-test:
+    needs: contract
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # contracts/origin lint/typecheck/test compile the contract first (compile:fast).
+      - uses: ./.github/actions/setup-compact
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -31,5 +49,4 @@ jobs:
 
   # Added later by owners:
   #   ai (ruff + mypy + pytest)        M3, from Day 2
-  #   contract (compile + simulator)   M1, from Day 4
   #   integration (Postgres + mocks)   M4, from Day 5

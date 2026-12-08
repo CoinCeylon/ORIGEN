@@ -1,0 +1,36 @@
+name: Setup Compact
+description: Install the pinned Compact devtools and compiler (docs/VERSIONS.md).
+inputs:
+  devtools-version:
+    description: Compact devtools release
+    default: 0.5.1
+  devtools-sha256:
+    description: SHA-256 of compact-x86_64-unknown-linux-musl.tar.xz for that release
+    default: 684c6b3d2eef9484aabba7a0820c166ae5c169f3aecf28cbea2074840263ba66
+  toolchain-version:
+    description: Compact toolchain (compiler) version
+    default: 0.37.0
+runs:
+  using: composite
+  steps:
+    - name: Cache Compact toolchain
+      uses: actions/cache@v4
+      with:
+        path: ~/.compact
+        key: compact-${{ inputs.devtools-version }}-${{ inputs.toolchain-version }}
+    - name: Install devtools ${{ inputs.devtools-version }} and toolchain ${{ inputs.toolchain-version }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        asset=compact-x86_64-unknown-linux-musl.tar.xz
+        tmp="$(mktemp -d)"
+        gh release download "compact-v${{ inputs.devtools-version }}" -R midnightntwrk/compact -p "$asset" -D "$tmp"
+        echo "${{ inputs.devtools-sha256 }}  $tmp/$asset" | sha256sum -c -
+        mkdir -p "$HOME/.local/bin"
+        tar -xJf "$tmp/$asset" -C "$tmp"
+        install -m 0755 "$tmp/compact-x86_64-unknown-linux-musl/compact" "$HOME/.local/bin/compact"
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        "$HOME/.local/bin/compact" update "${{ inputs.toolchain-version }}"
+        "$HOME/.local/bin/compact" compile --version

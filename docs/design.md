@@ -533,7 +533,7 @@ Team document · simulated issuers and synthetic data only                      
 
 
  4.4 Branching, commits and reviews
-  • main is always runnable. Work on short-lived branches: m1/record-delivery, m5/buyer-portal.
+  • main is always runnable. Work on short-lived branches: feat/record-delivery, feat/buyer-portal.
   • Fewer, meaningful commits: squash-merge each PR into one commit with a clear message
       (feat(contract): recordDelivery with hidden capacity total). Conventional Commit
       prefixes: feat, fix, test, refactor, docs, chore.
