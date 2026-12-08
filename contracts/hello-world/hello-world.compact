@@ -1,0 +1,9 @@
+// Official Midnight hello-world contract (docs.midnight.network/getting-started/hello-world).
+// Task 1 toolchain check only; the real contract lives in contracts/origin.
+pragma language_version >= 0.23;
+
+export ledger message: Opaque<"string">;
+
+export circuit storeMessage(newMessage: Opaque<"string">): [] {
+  message = disclose(newMessage);
+}
