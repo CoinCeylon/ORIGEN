@@ -10,7 +10,7 @@ try {
 const Env = z.object({
   PORT: z.coerce.number().int().default(4000),
   WEB_ORIGIN: z.string().default('http://localhost:3000'),
-  DATABASE_URL: z.string().default('postgres://cop:cop@localhost:5432/cop'),
+  DATABASE_URL: z.string().default('postgres://cop:cop@localhost:5433/cop'),
   CHAIN_MODE: z.enum(['mock', 'real']).default('mock'),
   DEMO_JWT_SECRET: z.string().min(8).default('dev-only-change-me'),
   AI_URL: z.string().default('http://localhost:8000'),
