@@ -32,6 +32,32 @@ Open http://localhost:3000 → "Create demo issuers" → follow the 8 steps on t
 | `pnpm dev` | Run every app in dev mode |
 | `pnpm typecheck` / `pnpm lint` / `pnpm test` | Across all packages |
 | `pnpm db:up` / `pnpm db:down` / `pnpm db:reset` | Postgres (reset wipes data) |
+| `pnpm chain:up` / `pnpm chain:down` / `pnpm chain:logs` | Midnight local network (see below) |
+
+## Midnight local network
+A local Midnight network (ledger 9, network id `undeployed`) with the image tags pinned in `docs/VERSIONS.md`.
+It runs under the compose profile `midnight`, so `pnpm db:up` still starts only Postgres.
+Give Docker at least 8 GB of memory; the first `chain:up` downloads several GB of images.
+
+```bash
+pnpm chain:up      # node, indexer, proof server (the indexer waits until the node has produced block 1)
+pnpm chain:down    # stop; chain state is not kept, so the next chain:up starts a fresh network
+```
+
+| Service | Port | URL |
+|---|---|---|
+| Midnight node | 9944 | `http://localhost:9944` |
+| Indexer (GraphQL / WebSocket) | 8088 | `http://localhost:8088/api/v4/graphql`, `ws://localhost:8088/api/v4/graphql/ws` |
+| Proof server | 6300 | `http://localhost:6300` |
+
+Health checks:
+```bash
+curl -s http://localhost:9944/health                 # isSyncing: false
+curl -s -X POST -H 'Content-Type: application/json' \
+  -d '{"query":"{ block { height } }"}' http://localhost:8088/api/v4/graphql   # height > 0
+curl -s http://localhost:6300/health                 # status ok
+docker compose -f infra/docker-compose.yml --profile midnight ps
+```
 
 ## Team workflow
 1. Take a card on the board, then `git switch -c m<N>/<topic>`.
