@@ -7,7 +7,13 @@ import { levelPrivateStateProvider } from '@midnightntwrk/midnight-js-level-priv
 import type { MidnightWalletProvider } from './wallet.js';
 import type { NetworkConfig } from './config.js';
 
-export type OriginCircuits = 'setYear' | 'registerIssuer' | 'registerCollector' | 'registerExporter';
+export type OriginCircuits =
+  | 'setYear'
+  | 'registerIssuer'
+  | 'registerCollector'
+  | 'registerExporter'
+  | 'issueCredential'
+  | 'revokeCredential';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- as in the official example
 export type OriginProviders = MidnightProviders<any>;
 
