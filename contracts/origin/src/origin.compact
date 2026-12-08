@@ -1,8 +1,9 @@
 // Ceylon Origin Proof: private origin proofs on Midnight (docs/design.md §7).
 // Compact toolchain 0.37.0, language 0.29.0 (docs/VERSIONS.md).
 //
-// N1 slice: full §7.1 ledger state + admin circuits (setYear, registerIssuer,
-// registerCollector, registerExporter). Credential, delivery and batch circuits come later.
+// N1: full §7.1 ledger state + admin circuits (setYear, registerIssuer, registerCollector,
+// registerExporter). N2: issueCredential, revokeCredential (docs/adr/0002-credentials.md).
+// Delivery and batch circuits come later.
 //
 // Authorisation (§7.3): there is no msg.sender. A caller proves knowledge of a secret whose
 // domain-separated hash is on the ledger. Key hashes are
@@ -26,6 +27,23 @@ export struct BatchRecord {
   exporterKeyHash: Bytes<32>;
 }
 
+// The committed fields of a producer credential (§6.2, ADR 0002 D1/D2). Encodings:
+//   producerCode  = SHA-256(UTF-8("cop:pcode:" + code)), computed off-chain
+//   product       = 0 cinnamon, 1 pepper
+//   districtId    = rulebook district id = bit position in districtsMask (0..31)
+//   capacityG     = integer grams per periodYear
+export struct CredentialFields {
+  producerCode: Bytes<32>;
+  product: Uint<8>;
+  districtId: Uint<8>;
+  capacityG: Uint<64>;
+  giEligible: Boolean;
+  smallholder: Boolean;
+  periodYear: Uint<16>;
+  issuerKeyHash: Bytes<32>;
+  growerPk: Bytes<32>;
+}
+
 // ---- Ledger state (§7.1) ----
 export sealed ledger adminKeyHash: Bytes<32>;                   // set once by the constructor
 export ledger currentYear: Uint<16>;                            // credential period; set by admin
@@ -41,6 +59,10 @@ export ledger batches: Map<Bytes<32>, BatchRecord>;             // batchIdHash -
 
 // ---- Witnesses (private inputs; see src/witnesses.ts) ----
 witness adminSecret(): Bytes<32>;
+witness issuerSecret(): Bytes<32>;
+witness credential(): CredentialFields;
+witness credentialSalt(): Bytes<32>;
+witness totalSalt(): Bytes<32>;
 
 // ---- Key derivation (pure: callable off-chain from the compiled JS as pureCircuits.*) ----
 export pure circuit adminKey(sk: Bytes<32>): Bytes<32> {
@@ -59,9 +81,39 @@ export pure circuit exporterKey(sk: Bytes<32>): Bytes<32> {
   return persistentHash<Vector<2, Bytes<32>>>([pad(32, "cop:exporter"), sk]);
 }
 
+// ---- Commitments (§6.2; mirrored in src/commitments.ts) ----
+export pure circuit growerPk(growerSecret: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([pad(32, "cop:grower"), growerSecret]);
+}
+
+export pure circuit credCommit(c: CredentialFields, salt: Bytes<32>): Bytes<32> {
+  return persistentCommit<[Bytes<32>, CredentialFields]>([pad(32, "cop:cred"), c], salt);
+}
+
+export pure circuit producerKey(producerCode: Bytes<32>, periodYear: Uint<16>): Bytes<32> {
+  return persistentHash<[Bytes<32>, Bytes<32>, Uint<16>]>([pad(32, "cop:pkey"), producerCode, periodYear]);
+}
+
+export pure circuit totalCommit(pk: Bytes<32>, totalG: Uint<64>, salt: Bytes<32>): Bytes<32> {
+  return persistentCommit<[Bytes<32>, Bytes<32>, Uint<64>]>([pad(32, "cop:tot"), pk, totalG], salt);
+}
+
+export pure circuit revocationCode(cc: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([pad(32, "cop:rev"), cc]);
+}
+
 // The comparison stays inside the circuit; only its success is public (no disclose needed).
 circuit assertAdmin(): [] {
   assert(adminKey(adminSecret()) == adminKeyHash, "not admin");
+}
+
+// Proves the caller holds a registered issuer secret and returns its key hash.
+// Set.member puts its argument in the public transcript, so the issuer key hash is disclosed
+// (ADR 0002: accepted, issuer keys are already public in issuerKeys).
+circuit assertIssuer(): Bytes<32> {
+  const ik = disclose(issuerKey(issuerSecret()));
+  assert(issuerKeys.member(ik), "UNREGISTERED_ISSUER");
+  return ik;
 }
 
 constructor(initialAdminKeyHash: Bytes<32>) {
@@ -93,4 +145,32 @@ export circuit registerExporter(keyHash: Bytes<32>): [] {
   const k = disclose(keyHash);
   assert(!exporterKeys.member(k), "already registered");
   exporterKeys.insert(k);
+}
+
+// ---- Credential circuits (§7.2, ADR 0002) ----
+export circuit issueCredential(cc: Bytes<32>, pk: Bytes<32>, initTotalCommit: Bytes<32>): [] {
+  const ik = assertIssuer();
+  const c = credential();
+  assert(c.issuerKeyHash == ik, "issuer mismatch");
+  assert(credCommit(c, credentialSalt()) == cc, "credential commitment mismatch");
+  assert(c.periodYear == currentYear, "wrong period");
+  assert(producerKey(c.producerCode, c.periodYear) == pk, "producer key mismatch");
+  assert(totalCommit(pk, 0, totalSalt()) == initTotalCommit, "initial total mismatch");
+  assert(c.districtId < 32 && c.capacityG > 0, "invalid credential");
+  const pkPub = disclose(pk);
+  assert(!producerTotals.member(pkPub), "producer already registered");   // also ADR 0002 D5
+  assert(!credentials.isFull(), "credentials full");
+  credentials.insert(disclose(cc));
+  producerTotals.insert(pkPub, disclose(initTotalCommit));
+}
+
+// Only the issuer named in the credential may revoke it (D3); never twice (D4).
+export circuit revokeCredential(code: Bytes<32>): [] {
+  const ik = assertIssuer();
+  const c = credential();
+  assert(c.issuerKeyHash == ik, "not credential issuer");
+  assert(revocationCode(credCommit(c, credentialSalt())) == code, "revocation code mismatch");
+  const codePub = disclose(code);
+  assert(!revoked.member(codePub), "already revoked");
+  revoked.insert(codePub);
 }
