@@ -20,7 +20,7 @@ Nobody upgrades anything here after Day 2 without a team decision (ADR).
 | Midnight Indexer | 4.4.101 | Midnight support matrix, 2026-12-05 |
 | Midnight node | 2.1.101 | Midnight support matrix, 2026-12-05 |
 | Midnight network for development | undeployed (local) | Midnight support matrix, 2026-12-05 |
-| @meshsdk/core | TODO (M2) | |
+| @meshsdk/core | 1.9.1 | [Mesh provider docs](https://meshjs.dev/providers) and [npm package](https://www.npmjs.com/package/@meshsdk/core) (checked 2026-12-08) |
 | Next.js | 15.x (M5) | |
 
 Source: https://docs.midnight.network/relnotes/support-matrix

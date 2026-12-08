@@ -17,6 +17,7 @@
     "@cop/shared": "workspace:*",
     "@fastify/cors": "^11.4.3",
     "@fastify/jwt": "^10.2.9",
+    "@meshsdk/core": "1.9.1",
     "fastify": "^5.12.8",
     "zod": "^4.6.7",
     "drizzle-orm": "0.45.4",

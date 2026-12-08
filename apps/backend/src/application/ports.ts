@@ -32,7 +32,7 @@ export class OriginProofError extends Error {
 }
 
 /** Which wallet signed a Cardano transaction. Readers trust registry records only from 'admin'. */
-export type Signer = 'admin' | 'exporter' | 'backend';
+export type Signer = 'admin' | 'exporter' | 'backend' | 'other';
 
 export type RegistryRecord = { t: string; [field: string]: unknown };
 export type ChainRecord = { txId: string; signer: Signer; seq: number; record: RegistryRecord };
