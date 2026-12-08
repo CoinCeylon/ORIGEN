@@ -18,8 +18,72 @@ services:
       timeout: 3s
       retries: 10
 
-  # M1 adds here (Day 1, pinned tags from docs/VERSIONS.md, never :latest):
-  #   midnight-node, midnight-indexer, proof-server (port 6300)
+  # Midnight local network (ledger 9, network id "undeployed"). Profile "midnight": started by
+  # `pnpm chain:up`, never by `pnpm db:up`. Structure, env and health checks follow the official
+  # standalone.yml (github.com/midnightntwrk/midnight-local-dev @ f868fe6); image tags are the
+  # pins from docs/VERSIONS.md (that file still ships older tags). Never :latest.
+  # Chain state is not persisted: `pnpm chain:down` resets the network.
+  midnight-node:
+    profiles: ["midnight"]
+    image: midnightntwrk/midnight-node:2.1.101
+    ports:
+      - "127.0.0.1:9944:9944"
+    environment:
+      CFG_PRESET: dev
+      SIDECHAIN_BLOCK_BENEFICIARY: "04bcf7ad3be7a5c790460be82a713af570f22e0f801f6659ab8e84a52be6969e"
+    healthcheck:
+      # Healthy only once block #1 exists: the indexer exits if it starts while the node is at genesis.
+      test:
+        [
+          "CMD-SHELL",
+          'curl -sf -X POST -H "Content-Type: application/json" -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"chain_getBlockHash\",\"params\":[1]}" http://localhost:9944 | grep -q "\"result\":\"0x"',
+        ]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  midnight-indexer:
+    profiles: ["midnight"]
+    image: midnightntwrk/indexer-standalone:4.4.101
+    ports:
+      - "127.0.0.1:8088:8088"
+    environment:
+      RUST_LOG: "indexer=info,chain_indexer=info,indexer_api=info,wallet_indexer=info,indexer_common=info,fastrace_opentelemetry=off,info"
+      APP__INFRA__NODE__URL: ws://midnight-node:9944
+      APP__APPLICATION__NETWORK_ID: undeployed
+      # Local-only default (the public dev value from standalone.env.example). Override with
+      # MIDNIGHT_INDEXER_SECRET; never put a real secret here. Must be hex, at least 32 bytes.
+      APP__INFRA__SECRET: ${MIDNIGHT_INDEXER_SECRET:-303132333435363738393031323334353637383930313233343536373839303132}
+      APP__INFRA__SPO_NODE__URL: ws://midnight-node:9944
+      APP__INFRA__SPO_NODE__BLOCKFROST_ID: e2e-test-dummy-id
+      # Indexer 4.4.x stores data in SQLite, so the STORAGE / PUB_SUB / LEDGER_STATE_STORAGE
+      # passwords from the 4.3.3 standalone.yml no longer apply and are left out.
+    healthcheck:
+      test: ["CMD-SHELL", "cat /var/run/indexer-standalone/running"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    depends_on:
+      midnight-node:
+        condition: service_healthy
+
+  proof-server:
+    profiles: ["midnight"]
+    image: midnightntwrk/proof-server:9.0.2
+    command: ["midnight-proof-server", "-v"]
+    ports:
+      - "127.0.0.1:6300:6300"
+    environment:
+      RUST_BACKTRACE: full
+    healthcheck:
+      test: ["CMD-SHELL", "echo > /dev/tcp/127.0.0.1/6300"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
   # M3 adds here (Day 2):
   #   ai (python:3.11-slim, port 8000)
 
