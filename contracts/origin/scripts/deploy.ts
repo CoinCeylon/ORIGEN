@@ -8,7 +8,8 @@
 // Demo GI issuer (ADR 0002 D6): the secret lives in the git-ignored secrets/demo-gi-issuer.hex
 // (created with mode 0600 on first deploy, reused afterwards). It is never printed; only its
 // public key hash is registered and written to the deployment record.
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+// Demo collector (ADR 0003): same pattern, secret in secrets/demo-collector.hex (src/demo-secrets.ts).
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
@@ -20,7 +21,8 @@ import { buildWallet, syncWallet, toEnvironment } from '../src/wallet.js';
 import { buildProviders } from '../src/providers.js';
 import { CompiledOriginContract, ledger, pureCircuits, zkConfigPath } from '../src/contract.js';
 import { emptyPrivateState } from '../src/witnesses.js';
-import { issuerKeyHash, randomSalt } from '../src/commitments.js';
+import { collectorKeyHash, issuerKeyHash } from '../src/commitments.js';
+import { loadOrCreateDemoSecret, parseSecret, type DemoRole } from '../src/demo-secrets.js';
 
 // GraphQL subscriptions in Node need a global WebSocket.
 (globalThis as { WebSocket?: unknown }).WebSocket = WebSocket;
@@ -43,31 +45,16 @@ function fromEnvOrLocal(name: string, localDefault: string): string {
   return localDefault;
 }
 
-function parseSecret(hexValue: string, name = 'COP_ADMIN_SECRET'): Uint8Array {
-  if (!/^[0-9a-fA-F]{64}$/.test(hexValue)) throw new Error(`${name} must be 64 hex characters`);
-  return new Uint8Array(Buffer.from(hexValue, 'hex'));
-}
-
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-const DEMO_ISSUER_SECRET_FILE = path.join(repoRoot, 'secrets', 'demo-gi-issuer.hex');
-
-/** Loads the demo GI issuer secret, generating it on first use. Never logs the value. */
-async function loadOrCreateIssuerSecret(): Promise<Uint8Array> {
-  try {
-    return parseSecret((await readFile(DEMO_ISSUER_SECRET_FILE, 'utf8')).trim(), 'demo GI issuer secret');
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-  }
-  const secret = randomSalt();
-  await mkdir(path.dirname(DEMO_ISSUER_SECRET_FILE), { recursive: true });
-  await writeFile(DEMO_ISSUER_SECRET_FILE, `${Buffer.from(secret).toString('hex')}\n`, { mode: 0o600, flag: 'wx' });
-  logger.info(`Generated demo GI issuer secret in ${path.relative(repoRoot, DEMO_ISSUER_SECRET_FILE)}`);
+/** Loads (or creates on first deploy) a demo role secret. Logs the file name only, never the value. */
+async function demoSecret(role: DemoRole): Promise<Uint8Array> {
+  const { secret, created, file } = await loadOrCreateDemoSecret(role);
+  if (created) logger.info(`Generated demo ${role} secret in ${file}`);
   return secret;
 }
 
 const seconds = (start: number): string => `${((performance.now() - start) / 1000).toFixed(1)}s`;
 
-const adminSecret = parseSecret(fromEnvOrLocal('COP_ADMIN_SECRET', LOCAL_DEV_ADMIN_SECRET));
+const adminSecret = parseSecret(fromEnvOrLocal('COP_ADMIN_SECRET', LOCAL_DEV_ADMIN_SECRET), 'COP_ADMIN_SECRET');
 const statePassword = fromEnvOrLocal('COP_PRIVATE_STATE_PASSWORD', LOCAL_DEV_STATE_PASSWORD);
 const adminKeyHash = pureCircuits.adminKey(adminSecret);
 
@@ -99,7 +86,7 @@ try {
   });
   logger.info(`setYear finalized in ${seconds(t)}`);
 
-  const giIssuerKeyHash = issuerKeyHash(await loadOrCreateIssuerSecret());
+  const giIssuerKeyHash = issuerKeyHash(await demoSecret('giIssuer'));
   t = performance.now();
   logger.info('Registering the demo GI issuer (proving + submit)...');
   await submitCallTx(providers, {
@@ -111,6 +98,18 @@ try {
   });
   logger.info(`registerIssuer finalized in ${seconds(t)}`);
 
+  const demoCollectorKeyHash = collectorKeyHash(await demoSecret('collector'));
+  t = performance.now();
+  logger.info('Registering the demo collector (proving + submit)...');
+  await submitCallTx(providers, {
+    compiledContract: CompiledOriginContract,
+    contractAddress,
+    privateStateId: PRIVATE_STATE_ID,
+    circuitId: 'registerCollector',
+    args: [demoCollectorKeyHash],
+  });
+  logger.info(`registerCollector finalized in ${seconds(t)}`);
+
   // Call-scoped private state: drop the admin secret now that the admin calls are done.
   await providers.privateStateProvider.forContract(contractAddress).set(PRIVATE_STATE_ID, emptyPrivateState);
 
@@ -120,6 +119,7 @@ try {
   if (state.currentYear !== CURRENT_YEAR) throw new Error(`currentYear is ${state.currentYear}, expected ${CURRENT_YEAR}`);
   if (Buffer.compare(state.adminKeyHash, adminKeyHash) !== 0) throw new Error('adminKeyHash on chain does not match');
   if (!state.issuerKeys.member(giIssuerKeyHash)) throw new Error('demo GI issuer is not registered on chain');
+  if (!state.collectorKeys.member(demoCollectorKeyHash)) throw new Error('demo collector is not registered on chain');
 
   const outDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'deployments');
   const outFile = path.join(outDir, `${config.networkId}.json`);
@@ -130,6 +130,7 @@ try {
     adminKeyHash: Buffer.from(adminKeyHash).toString('hex'),
     currentYear: Number(state.currentYear),
     demoGiIssuerKeyHash: Buffer.from(giIssuerKeyHash).toString('hex'),
+    demoCollectorKeyHash: Buffer.from(demoCollectorKeyHash).toString('hex'),
     compactToolchain: '0.37.0',
     deployedAt: new Date().toISOString(),
   };

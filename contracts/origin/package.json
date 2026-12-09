@@ -2,8 +2,11 @@
   "name": "@cop/origin",
   "version": "0.1.0",
   "private": true,
-  "description": "Ceylon Origin Proof Midnight contract (design §7): ledger state, admin circuits, simulator tests and local deploy.",
+  "description": "Ceylon Origin Proof Midnight contract (design \u00a77): ledger state, admin circuits, simulator tests and local deploy.",
   "type": "module",
+  "exports": {
+    "./commitments": "./src/commitments.ts"
+  },
   "scripts": {
     "compile": "compact compile src/origin.compact managed/origin",
     "compile:fast": "compact compile --skip-zk src/origin.compact managed/origin",
@@ -11,7 +14,8 @@
     "lint": "pnpm compile:fast && tsc --noEmit",
     "test": "pnpm compile:fast && vitest run",
     "wait:dust": "tsx scripts/wait-for-dust.ts",
-    "deploy": "pnpm compile && pnpm wait:dust && tsx scripts/deploy.ts"
+    "deploy": "pnpm compile && pnpm wait:dust && tsx scripts/deploy.ts",
+    "measure:record": "pnpm wait:dust && tsx scripts/measure-record-delivery.ts"
   },
   "dependencies": {
     "@midnight-ntwrk/compact-runtime": "0.22.0",

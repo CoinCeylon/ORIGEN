@@ -3,7 +3,7 @@
 //
 // N1: full §7.1 ledger state + admin circuits (setYear, registerIssuer, registerCollector,
 // registerExporter). N2: issueCredential, revokeCredential (docs/adr/0002-credentials.md).
-// Delivery and batch circuits come later.
+// N3: recordDelivery (docs/adr/0003-record-delivery.md). Batch circuits come later.
 //
 // Authorisation (§7.3): there is no msg.sender. A caller proves knowledge of a secret whose
 // domain-separated hash is on the ledger. Key hashes are
@@ -62,7 +62,16 @@ witness adminSecret(): Bytes<32>;
 witness issuerSecret(): Bytes<32>;
 witness credential(): CredentialFields;
 witness credentialSalt(): Bytes<32>;
-witness totalSalt(): Bytes<32>;
+witness totalSalt(): Bytes<32>;                 // salt of the current (old) totalCommit
+// recordDelivery (ADR 0003)
+witness collectorSecret(): Bytes<32>;
+witness growerSecret(): Bytes<32>;
+witness credentialPath(): MerkleTreePath<10, Bytes<32>>;
+witness oldTotal(): Uint<64>;
+witness newTotalSalt(): Bytes<32>;
+witness grams(): Uint<64>;
+witness dayNumber(): Uint<16>;                  // days since 2026-01-01 (ADR 0003 D7)
+witness deliverySecret(): Bytes<32>;
 
 // ---- Key derivation (pure: callable off-chain from the compiled JS as pureCircuits.*) ----
 export pure circuit adminKey(sk: Bytes<32>): Bytes<32> {
@@ -100,6 +109,19 @@ export pure circuit totalCommit(pk: Bytes<32>, totalG: Uint<64>, salt: Bytes<32>
 
 export pure circuit revocationCode(cc: Bytes<32>): Bytes<32> {
   return persistentHash<Vector<2, Bytes<32>>>([pad(32, "cop:rev"), cc]);
+}
+
+// H('cop:dlv', deliverySecret, producerKey, credCommit, grams, dayNumber, collectorKeyHash).
+export pure circuit deliveryCommit(
+  deliverySecret: Bytes<32>,
+  pk: Bytes<32>,
+  cc: Bytes<32>,
+  grams: Uint<64>,
+  day: Uint<16>,
+  ck: Bytes<32>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, Bytes<32>, Bytes<32>, Bytes<32>, Uint<64>, Uint<16>, Bytes<32>]>(
+    [pad(32, "cop:dlv"), deliverySecret, pk, cc, grams, day, ck]);
 }
 
 // The comparison stays inside the circuit; only its success is public (no disclose needed).
@@ -173,4 +195,39 @@ export circuit revokeCredential(code: Bytes<32>): [] {
   const codePub = disclose(code);
   assert(!revoked.member(codePub), "already revoked");
   revoked.insert(codePub);
+}
+
+// ---- Delivery circuit (§7.2, §7.4, ADR 0003) ----
+// Public inputs: dc, pk, newTotalCommit. The transcript also carries the caller's collector key
+// hash, the credentials root and the credential's revocation code (Set.member / checkRoot
+// arguments); ADR 0003 records why that is accepted.
+export circuit recordDelivery(dc: Bytes<32>, pk: Bytes<32>, newTotalCommit: Bytes<32>): [] {
+  const ck = disclose(collectorKey(collectorSecret()));
+  assert(collectorKeys.member(ck), "collector not registered");
+
+  const c = credential();
+  const cc = credCommit(c, credentialSalt());
+  const path = credentialPath();
+  assert(path.leaf == cc, "credential path leaf mismatch");
+  assert(credentials.checkRoot(disclose(merkleTreePathRoot<10, Bytes<32>>(path))), "credential not in tree");
+  assert(!revoked.member(disclose(revocationCode(cc))), "CREDENTIAL_REVOKED");   // D11
+  assert(c.periodYear == currentYear, "wrong period");
+  assert(growerPk(growerSecret()) == c.growerPk, "GROWER_NOT_CONFIRMED");
+  assert(producerKey(c.producerCode, c.periodYear) == pk, "producer key mismatch");
+
+  const pkPub = disclose(pk);
+  assert(producerTotals.member(pkPub), "producer has no total");
+  const old = oldTotal();
+  assert(producerTotals.lookup(pkPub) == totalCommit(pk, old, totalSalt()), "old total mismatch");
+
+  const g = grams();
+  assert(g > 0, "grams must be positive");
+  assert(old + g <= c.capacityG, "CAPACITY_EXCEEDED");
+  // Safe: old + g <= capacityG, which is a Uint<64>.
+  assert(totalCommit(pk, (old + g) as Uint<64>, newTotalSalt()) == newTotalCommit, "new total mismatch");
+  assert(deliveryCommit(deliverySecret(), pk, cc, g, dayNumber(), ck) == dc, "delivery commitment mismatch");
+
+  assert(!deliveries.isFull(), "deliveries full");
+  deliveries.insert(disclose(dc));
+  producerTotals.insert(pkPub, disclose(newTotalCommit));
 }

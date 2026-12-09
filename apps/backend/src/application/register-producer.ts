@@ -1,8 +1,10 @@
 import { RULEBOOKS, type RegisterProducerRequest } from '@cop/shared';
 import { DomainError } from '../domain/errors';
 import { isSmallholder } from '../domain/capacity';
-import { h, randomHex32 } from '../infrastructure/hashing';
+import { randomHex32 } from '../infrastructure/hashing';
 import { chunk64, payloadHash, signHash } from '@cop/crypto';
+import * as cm from '@cop/origin/commitments';
+import { growerSecretName, issuerSecret } from './compact-secrets';
 import type { Deps } from './deps';
 
 /** Flow 13.2: GI issuer registers a producer. */
@@ -22,19 +24,27 @@ export async function registerProducer(deps: Deps, issuerId: string, req: Regist
     throw new DomainError('AI_REVIEW_REQUIRED', aiCheck.reasons.join('; '));
   }
 
-  // 2. Secrets and commitments (design §6.2). Only commitments go on-chain.
+  // 2. Secrets and commitments (design §6.2), computed exactly as the contract does
+  //    (contracts/origin/src/commitments.ts). Only commitments go on-chain.
+  const product = cm.PRODUCT_CODE[req.product as cm.ProductName];
+  if (product === undefined) throw new DomainError('NOT_FOUND', `No product code for ${req.product}`);
   const periodYear = Number(rulebook.period.current);
   const capacityG = Math.round(req.claimedCapacityKg * 1000);
   const smallholder = isSmallholder(req.landSizeAcres);
-  const growerSecret = randomHex32();
-  const growerPk = h('cop:grower', growerSecret);
-  await deps.keyStore.set(`compact.grower.${req.producerCode}`, growerSecret);
-  const credSalt = randomHex32();
-  const credCommit = h('cop:cred', req.producerCode, req.product, req.districtId, capacityG,
-    req.giEligible, smallholder, periodYear, issuerId, growerPk, credSalt);
-  const producerKey = h('cop:pkey', req.producerCode, periodYear);
-  const totalSalt = randomHex32();
-  const totalCommit = h('cop:tot', producerKey, 0, totalSalt);
+  const growerSecret = cm.randomSalt();
+  const growerPk = cm.growerPk(growerSecret);
+  await deps.keyStore.set(growerSecretName(req.producerCode), cm.toHex(growerSecret));
+  const credSalt = cm.randomSalt();
+  const fields: cm.CredentialFields = {
+    producerCode: cm.encodeProducerCode(req.producerCode), product, districtId: BigInt(req.districtId),
+    capacityG: BigInt(capacityG), giEligible: req.giEligible, smallholder, periodYear: BigInt(periodYear),
+    issuerKeyHash: cm.issuerKeyHash(issuerSecret(deps, issuerId)), growerPk,
+  };
+  const credCommit = cm.toHex(cm.credCommit(fields, credSalt));
+  const pk = cm.producerKey(fields.producerCode, fields.periodYear);
+  const producerKey = cm.toHex(pk);
+  const totalSalt = cm.randomSalt();
+  const totalCommit = cm.toHex(cm.totalCommit(pk, 0n, totalSalt));
 
   // 3. Midnight: issueCredential (mock today).
   const tx = await deps.ports.origin.issueCredential({ credCommit, producerKey });
@@ -43,11 +53,11 @@ export async function registerProducer(deps: Deps, issuerId: string, req: Regist
   await deps.store.insertProducer({
     producerCode: req.producerCode, product: req.product, districtId: req.districtId,
     landSizeAcres: req.landSizeAcres, capacityG, giEligible: req.giEligible, smallholder, periodYear,
-    growerPhone: req.growerPhone, growerPk, credSalt, credCommit, producerKey,
+    growerPhone: req.growerPhone, growerPk: cm.toHex(growerPk), credSalt: cm.toHex(credSalt), credCommit, producerKey,
     leafIndex: tx.leafIndex, issuerId, revoked: false,
     aiCheck: { ...aiCheck, overrideReason: req.overrideReason ?? null }, midnightTx: tx.txId,
   });
-  await deps.store.saveTotal({ producerCode: req.producerCode, totalG: 0, totalSalt, totalCommit });
+  await deps.store.saveTotal({ producerCode: req.producerCode, totalG: 0, totalSalt: cm.toHex(totalSalt), totalCommit });
 
   return {
     producerCode: req.producerCode,
@@ -64,7 +74,7 @@ export async function revokeProducer(deps: Deps, issuerId: string, producerCode:
   const p = await deps.store.findProducer(producerCode);
   if (!p || p.issuerId !== issuerId) throw new DomainError('NOT_FOUND', `Unknown producer ${producerCode}`);
   if (p.revoked) throw new DomainError('BAD_STATE', 'Already revoked');
-  const revocationCode = h('cop:rev', p.credCommit);
+  const revocationCode = cm.toHex(cm.revocationCode(cm.fromHex(p.credCommit, 'credCommit')));
   const mn = await deps.ports.origin.revokeCredential({ revocationCode });
   const d = new Date().toISOString().slice(0, 10);
   const issuerKeyName = `ed25519.issuer.${issuerId}.private`;

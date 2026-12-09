@@ -1,7 +1,7 @@
 // Witness provider for contracts/origin (design §7.5, "Witness strategy").
 // Private state is call-scoped: before each call the caller writes exactly the secrets that call
 // needs, and clears them afterwards. Durable secrets live elsewhere (key store / Postgres), never here.
-import type { WitnessContext } from '@midnight-ntwrk/compact-runtime';
+import type { MerkleTreePath, WitnessContext } from '@midnight-ntwrk/compact-runtime';
 import type { CredentialFields, Ledger, Witnesses } from '../managed/origin/contract/index.js';
 
 export type { CredentialFields };
@@ -15,8 +15,25 @@ export type OriginPrivateState = {
   readonly credential?: CredentialFields;
   /** 32-byte salt of credCommit. */
   readonly credentialSalt?: Uint8Array;
-  /** 32-byte salt of the producer's totalCommit (salt_t). */
+  /** 32-byte salt of the producer's totalCommit (salt_t); in recordDelivery, the current (old) total. */
   readonly totalSalt?: Uint8Array;
+  // ---- recordDelivery (ADR 0003) ----
+  /** 32-byte collector secret; collectorKey(collectorSecret) must be in collectorKeys. */
+  readonly collectorSecret?: Uint8Array;
+  /** 32-byte grower secret; released by the backend only after SMS "1" (ADR 0003 D9). */
+  readonly growerSecret?: Uint8Array;
+  /** Path of the credential's leaf in the credentials tree (commitments.credentialPath). */
+  readonly credentialPath?: MerkleTreePath<Uint8Array>;
+  /** The producer's current running total in grams (opening of producerTotals[producerKey]). */
+  readonly oldTotal?: bigint;
+  /** 32-byte salt of the new totalCommit. */
+  readonly newTotalSalt?: Uint8Array;
+  /** Delivered weight in integer grams. */
+  readonly grams?: bigint;
+  /** Delivery day: days since 2026-01-01 (commitments.dayNumber, ADR 0003 D7). */
+  readonly dayNumber?: bigint;
+  /** 32-byte random delivery secret (§6.2); later used for the nullifier. */
+  readonly deliverySecret?: Uint8Array;
 };
 
 export const emptyPrivateState: OriginPrivateState = {};
@@ -40,4 +57,12 @@ export const witnesses: Witnesses<OriginPrivateState> = {
   credential: ({ privateState }: Ctx) => [privateState, present('credential', privateState.credential)],
   credentialSalt: ({ privateState }: Ctx) => [privateState, bytes32('credentialSalt', privateState.credentialSalt)],
   totalSalt: ({ privateState }: Ctx) => [privateState, bytes32('totalSalt', privateState.totalSalt)],
+  collectorSecret: ({ privateState }: Ctx) => [privateState, bytes32('collectorSecret', privateState.collectorSecret)],
+  growerSecret: ({ privateState }: Ctx) => [privateState, bytes32('growerSecret', privateState.growerSecret)],
+  credentialPath: ({ privateState }: Ctx) => [privateState, present('credentialPath', privateState.credentialPath)],
+  oldTotal: ({ privateState }: Ctx) => [privateState, present('oldTotal', privateState.oldTotal)],
+  newTotalSalt: ({ privateState }: Ctx) => [privateState, bytes32('newTotalSalt', privateState.newTotalSalt)],
+  grams: ({ privateState }: Ctx) => [privateState, present('grams', privateState.grams)],
+  dayNumber: ({ privateState }: Ctx) => [privateState, present('dayNumber', privateState.dayNumber)],
+  deliverySecret: ({ privateState }: Ctx) => [privateState, bytes32('deliverySecret', privateState.deliverySecret)],
 };

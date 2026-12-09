@@ -2,6 +2,26 @@
 
 Newest entries at the top. One entry per notable change or decision: date, what changed, why.
 
+## 2026-12-09: N3 recordDelivery in contracts/origin
+
+- Added `recordDelivery` and the delivery helpers in `src/commitments.ts` (`deliveryCommit`,
+  `nullifier`, `dayNumber`, credential/delivery Merkle paths). Decisions are in
+  [ADR 0003](adr/0003-record-delivery.md). The backend now uses `@cop/origin/commitments` for
+  every §6.2 value instead of the SHA-256 placeholders.
+- Full compile (Compact 0.37.0): 7 circuits in 14.8 s. 68 simulator tests in about 1.8 s.
+- **recordDelivery proving time on the local network: 23.0 s and 16.3 s (two runs), under the
+  30 s target.** End to end, with balancing, submission and finality: 42.7 s and 36.1 s. Measured
+  on an Apple M1 with 8 GB, proof server 9.0.2 in Docker, with
+  `pnpm --filter @cop/origin measure:record`. That script issues one synthetic 400 kg credential,
+  records one 150 kg delivery, then checks the leaf and the new total on chain. Proving time is
+  the `proveTx` call alone. The first run started with a cold proof server for this circuit.
+- `issueCredential` in the same run: proving 8.9 s, end to end 30.1 s.
+- Local deploy now runs 4 proofs: deploy 20.5 s, setYear 23.9 s, registerIssuer 18.7 s,
+  registerCollector 22.8 s. Redeployed, so the contract address in `deployments/undeployed.json`
+  changed.
+- Decision 1 fallback (drop hidden totals) is not needed: hidden totals pass in the simulator and
+  on chain.
+
 ## 2026-12-08: N2 credentials in contracts/origin
 
 - Added `issueCredential` and `revokeCredential`, plus `src/commitments.ts` (the off-chain mirror of
