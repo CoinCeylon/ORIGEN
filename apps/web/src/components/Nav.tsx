@@ -15,7 +15,7 @@ export function Nav() {
   const path = usePathname();
   const session = useSession();
   return (
-    <header className="border-b border-stone-200 bg-white">
+    <header className="border-b border-stone-200 bg-white print:hidden">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 gap-y-2 px-6 py-3">
         <Link href="/" className="font-semibold text-bark-800">Ceylon Origin Proof</Link>
         <nav className="flex flex-wrap gap-1 text-sm">

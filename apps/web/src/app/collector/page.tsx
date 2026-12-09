@@ -1,23 +1,41 @@
 'use client';
+import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { z } from 'zod';
+import { ProposeDeliveryRequest } from '@cop/shared';
 import { api } from '@/lib/api';
+import { zodFormErrors } from '@/lib/forms';
 import { RoleGate } from '@/components/RoleGate';
 import { Badge, Button, Card, ErrorText, Field, Input, Tx, kg } from '@/components/ui';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
+/**
+ * People type kg; the API takes integer grams. The form schema is the shared request schema with
+ * grams swapped for kg (max 3 decimals = whole grams). The payload is re-parsed with the shared schema.
+ */
+const DeliveryForm = ProposeDeliveryRequest.pick({ producerCode: true }).extend({
+  kg: z.number().positive('Must be more than 0')
+    .refine((v) => Math.abs(v * 1000 - Math.round(v * 1000)) < 1e-6, 'At most 3 decimals (whole grams)'),
+});
+type DeliveryForm = z.infer<typeof DeliveryForm>;
+const toRequest = (f: DeliveryForm): ProposeDeliveryRequest =>
+  ProposeDeliveryRequest.parse({ producerCode: f.producerCode.trim(), grams: Math.round(f.kg * 1000), date: today() });
+
 export default function CollectorPage() {
   const qc = useQueryClient();
   // Poll so the status moves pending -> confirmed -> recorded as the grower replies.
   const deliveries = useQuery({ queryKey: ['deliveries'], queryFn: api.deliveries, refetchInterval: 1500 });
-  const [producerCode, setProducerCode] = useState('GL-0001');
-  const [kgValue, setKg] = useState('150');
+  const { register: field, handleSubmit, formState: { errors } } = useForm<DeliveryForm>({
+    resolver: zodResolver(DeliveryForm, zodFormErrors), defaultValues: { producerCode: 'GL-0001', kg: 150 },
+  });
   const [selected, setSelected] = useState<string[]>([]);
   const [exporterId, setExporterId] = useState('EXP-SIM-01');
 
   const propose = useMutation({
-    mutationFn: () => api.proposeDelivery({ producerCode, grams: Math.round(Number(kgValue) * 1000), date: today() }),
+    mutationFn: (f: DeliveryForm) => api.proposeDelivery(toRequest(f)),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['deliveries'] }),
   });
   const transfer = useMutation({
@@ -25,21 +43,22 @@ export default function CollectorPage() {
     onSuccess: () => { setSelected([]); qc.invalidateQueries({ queryKey: ['deliveries'] }); },
   });
 
-  const submit = (e: FormEvent) => { e.preventDefault(); propose.mutate(); };
   const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
 
   return (
     <RoleGate roles={['collector']}>
       <div className="grid gap-6 lg:grid-cols-[340px_1fr]">
         <Card title="Record a delivery">
-          <form onSubmit={submit} className="space-y-3">
-            <Field label="Producer code" hint="In the field this comes from scanning the grower's QR card">
-              <Input value={producerCode} onChange={(e) => setProducerCode(e.target.value)} />
+          <form onSubmit={handleSubmit((f) => propose.mutate(f))} noValidate className="space-y-3">
+            <Field label="Producer code" hint="In the field this comes from scanning the grower's QR card" error={errors.producerCode?.message}>
+              <Input autoComplete="off" {...field('producerCode')} />
             </Field>
-            <Field label="Weight (kg of dried quills)"><Input type="number" step="0.001" value={kgValue} onChange={(e) => setKg(e.target.value)} /></Field>
+            <Field label="Weight (kg of dried quills)" error={errors.kg?.message}>
+              <Input type="number" step="0.001" inputMode="decimal" {...field('kg', { setValueAs: (v: string) => (v === '' ? Number.NaN : Number(v)) })} />
+            </Field>
             <Button type="submit" disabled={propose.isPending} className="w-full">Send to grower for confirmation</Button>
             {propose.data && (
-              <p className="rounded-lg bg-leaf-50 px-3 py-2 text-sm text-leaf-700">
+              <p role="status" className="rounded-lg bg-leaf-50 px-3 py-2 text-sm text-leaf-700">
                 {propose.data.deliveryCode} sent. Producer has {propose.data.remainingPct}% capacity left. Waiting for SMS reply.
               </p>
             )}
@@ -48,12 +67,12 @@ export default function CollectorPage() {
         </Card>
 
         <Card title="Deliveries" aside={
-          <div className="flex items-center gap-2">
+          <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); if (selected.length) transfer.mutate(); }}>
             <Input value={exporterId} onChange={(e) => setExporterId(e.target.value)} style={{ width: 140 }} aria-label="Exporter" />
-            <Button variant="ghost" disabled={!selected.length || transfer.isPending} onClick={() => transfer.mutate()}>
+            <Button type="submit" variant="ghost" disabled={!selected.length || transfer.isPending}>
               Sell {selected.length || ''} to exporter
             </Button>
-          </div>
+          </form>
         }>
           <table className="w-full text-sm">
             <thead className="text-left text-xs uppercase text-stone-500">

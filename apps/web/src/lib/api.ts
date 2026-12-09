@@ -36,6 +36,11 @@ export type Producer = {
   producerCode: string; product: string; districtId: number; landSizeAcres: number; capacityKg: number;
   giEligible: boolean; smallholder: boolean; revoked: boolean; growerPhone: string; midnightTx: string | null;
 };
+/** qrPayload is JSON {p: producerCode, n: card nonce}; the backend returns it once, at registration. */
+export type RegisterProducerResponse = {
+  producerCode: string; capacityKg: number; qrPayload: string; midnightTx: string;
+  aiCheck: { ok: boolean; reasons: string[] };
+};
 export type Delivery = {
   id: string; deliveryCode: string; producerCode: string; grams: number; deliveryDate: string; status: string;
   midnightTx: string | null; failureCode: string | null;
@@ -64,7 +69,7 @@ export const api = {
 
   producers: () => request<Producer[]>('/credentials'),
   registerProducer: (body: RegisterProducerRequest) =>
-    request<{ producerCode: string; capacityKg: number; aiCheck: { ok: boolean; reasons: string[] } }>('/credentials', { method: 'POST', body }),
+    request<RegisterProducerResponse>('/credentials', { method: 'POST', body }),
   revokeProducer: (code: string) => request(`/credentials/${encodeURIComponent(code)}/revoke`, { method: 'POST', body: {} }),
 
   deliveries: () => request<Delivery[]>('/deliveries'),
