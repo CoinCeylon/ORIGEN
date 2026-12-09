@@ -1,20 +1,15 @@
 'use client';
-import { useRouter } from 'next/navigation';
-import { useState, type FormEvent } from 'react';
-import { Button, Card, Field, Input } from '@/components/ui';
+import Link from 'next/link';
+import { Card, focusRing } from '@/components/ui';
+import { VerifyLookupForm } from '@/components/VerifyLookupForm';
 
-/** Manual entry. Camera QR scanning (@zxing/browser) is M5's next step. */
 export default function VerifyLookup() {
-  const router = useRouter();
-  const [id, setId] = useState('CC-2026-001');
-  const go = (e: FormEvent) => { e.preventDefault(); router.push(`/verify/${encodeURIComponent(id.trim())}`); };
   return (
     <div className="mx-auto max-w-md">
-      <Card title="Verify a shipment">
-        <form onSubmit={go} className="space-y-3">
-          <Field label="Batch ID" hint="Printed under the QR code on the shipment"><Input value={id} onChange={(e) => setId(e.target.value)} /></Field>
-          <Button type="submit" className="w-full">Check</Button>
-        </form>
+      <Card title="Verify a shipment" aside={
+        <Link href="/verify/scan" className={`rounded-lg border border-stone-300 px-3 py-1.5 text-sm text-stone-700 hover:bg-stone-100 ${focusRing}`}>Scan QR</Link>
+      }>
+        <VerifyLookupForm initial="CC-2026-001" />
       </Card>
     </div>
   );
