@@ -22,7 +22,7 @@ Nobody upgrades anything here after Day 2 without a team decision (ADR).
 | Midnight network for development | undeployed (local) | Midnight support matrix, 2026-12-05 |
 | @meshsdk/core | 1.9.1 | [Mesh provider docs](https://meshjs.dev/providers) and [npm package](https://www.npmjs.com/package/@meshsdk/core) (checked 2026-12-08) |
 | Next.js | 15.x (M5) | |
-| uv | 0.13.x (CI: astral-sh/setup-uv) | services/ai, uv.lock (checked 2026-12-09) |
+| uv | 0.13.12 (CI: astral-sh/setup-uv@v10, v10.4.2 latest) | services/ai, uv.lock (checked 2026-12-09) |
 | fastapi | 0.166.0 | services/ai/pyproject.toml, PyPI latest stable (checked 2026-12-09) |
 | uvicorn | 0.56.0 | services/ai/pyproject.toml, PyPI (checked 2026-12-09) |
 | pydantic | 2.14.4 | services/ai/pyproject.toml, PyPI (checked 2026-12-09) |

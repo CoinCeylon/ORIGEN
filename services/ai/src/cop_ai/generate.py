@@ -229,7 +229,8 @@ def generate(seed: int, rulebook: Rulebook, n_growers: int = 300) -> Dataset:
         fraud = fraud_of[i]
         district_id = int(rng.choice(district_ids))
         ref = rulebook.yield_ref(district_id)
-        assert ref is not None, f"rulebook has no yield reference for district {district_id}"
+        if ref is None:
+            raise ValueError(f"rulebook has no yield reference for district {district_id}")
         land = float(np.clip(rng.lognormal(np.log(LAND_MEDIAN_ACRES), LAND_SIGMA), *LAND_RANGE))
         land = round(land, 2)
         capacity_kg = land * float(rng.uniform(ref.low, ref.high))

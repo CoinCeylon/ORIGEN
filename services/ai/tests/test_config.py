@@ -28,7 +28,9 @@ def test_rulebook_dir_comes_from_env(tmp_path: Path, monkeypatch: pytest.MonkeyP
 
     client = TestClient(create_app())
     info = client.get("/model-info").json()
-    assert info["rulebooks"] == [{"id": "testleaf_rulebook.v3", "product": "testleaf", "version": 3}]
+    assert info["rulebooks"] == [
+        {"id": "testleaf_rulebook.v3", "product": "testleaf", "version": 3}
+    ]
 
     res = client.post(
         "/check-capacity",

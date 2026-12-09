@@ -29,3 +29,25 @@ packages = ["src/cop_ai"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "N", "S", "PT", "C4"]
+ignore = [
+  "RUF001", # "×" and "–" in human-readable reason strings are intentional
+  "RUF002", # same characters in docstrings
+  "RUF003", # same characters in comments
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"] # assert is how pytest tests
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = ["src/cop_ai", "tests"]
+plugins = ["pydantic.mypy"]
