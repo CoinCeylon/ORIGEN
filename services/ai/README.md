@@ -47,6 +47,27 @@ A flagged claim gets one sentence, for example:
 "Claimed 4,000 kg is 8.0× the expected 500 kg for 2 acres in Galle (expected 300–700 kg)."
 An unknown product or district, land ≤ 0 or a claim < 0 returns 422 with a message.
 
+## Synthetic data
+
+```sh
+uv run python -m cop_ai.generate --seed 42 --out data/
+```
+
+Writes `growers.csv`, `deliveries.csv`, `labels.csv` and `meta.json` to `data/` (git-ignored; the
+fixed seed makes the output byte-identical on every run, so only the generator is committed).
+
+- About 300 growers over the 5 rulebook districts; land log-normal, clipped to 0.5–10 acres;
+  capacity = land × a yield drawn from the district's `aiYieldRefKgPerAcre` range.
+- About 3,000 deliveries over 2025–2026, 2–8 per grower per year, weighted toward
+  `PLACEHOLDER_PEAK_MONTHS`. Honest growers sell 55–90% of capacity per year.
+- **The peak months are a placeholder, not sourced harvest data.** They only shape the synthetic
+  pattern until real months are added to the rulebook.
+- 8% of growers (counted by grower) are planted fraud: `at_limit`, `off_season`, `spike`,
+  `skewed_collector` (every grower of collector C08: one delivery month per year, weights rounded
+  to 10 kg) and `generous_issuer` (every grower of issuer I06: capacity 2–4× the yield range).
+- `labels.csv` is the only file that says who is a fraud. Weights are integer grams.
+- CSV only for now; Parquet (design §11.2) needs pyarrow and is left for later.
+
 ## Notes for the backend
 
 - **An AI outage must never block registration.** If the service is down or times out, the
