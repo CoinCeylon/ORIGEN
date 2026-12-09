@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestApp } from './helpers';
+import { payloadHash, unchunk, verifyHash } from '@cop/crypto';
+import { h } from '../src/infrastructure/hashing';
 
 /**
  * Flows 13.2 + 13.3 end to end on mock chains:
@@ -90,5 +92,20 @@ describe('record and confirm a delivery (13.3)', () => {
     const res = await t.app.inject({ method: 'POST', url: '/deliveries', headers: collector,
       payload: { producerCode: 'NOPE', grams: 1000, date: '2026-12-03' } });
     expect(res.statusCode).toBe(404);
+  });
+
+  it('publishes a cred.rev signed by the GI issuer key', async () => {
+    const producer = await t.store.findProducer(NIMAL.producerCode);
+    expect(producer).not.toBeNull();
+    const response = await t.app.inject({ method: 'POST', url: `/credentials/${NIMAL.producerCode}/revoke`, headers: issuer, payload: {} });
+    expect(response.statusCode).toBe(200);
+    const published = t.registry.records.findLast((entry) => entry.record.t === 'cred.rev')!;
+    const record = published.record;
+    const rc = h('cop:rev', producer!.credCommit);
+    expect(record.rc).toBe(rc);
+    expect(await verifyHash(
+      unchunk(record.sig as string[]), payloadHash({ rc, iss: record.iss, d: record.d }),
+      t.keyStore.get('ed25519.issuer.gi.public'),
+    )).toBe(true);
   });
 });

@@ -1,5 +1,6 @@
 import type { Ports } from './ports';
 import type { Store } from './store';
+import type { KeyStore } from '../infrastructure/keystore/key-store';
 
 /**
  * Everything a use case may touch. Passed in, never imported, so tests can swap any part.
@@ -9,5 +10,6 @@ import type { Store } from './store';
 export type Deps = {
   store: Store;
   ports: Ports;
+  keyStore: KeyStore;
   schedule: (name: string, job: () => Promise<void>) => void;
 };

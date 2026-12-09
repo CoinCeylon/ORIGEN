@@ -4,35 +4,47 @@ import type {
   BatchLink, BatchRow, CertificateRow, DeliveryRow, ExporterRow, IssuerRow, ProducerRow, SmsRow, Store, TotalRow,
 } from '../../application/store';
 import * as s from './schema';
+import { decryptValue, encryptValue, type EncryptedValue } from '../keystore/crypto';
 
 export type Db = PgDatabase<PgQueryResultHKT, typeof s>;
 
-const toProducer = (r: typeof s.producers.$inferSelect): ProducerRow => ({
+const decryptSecret = (raw: string, key: Uint8Array) => decryptValue(JSON.parse(raw) as EncryptedValue, key);
+const encryptSecret = (value: string, key: Uint8Array) => JSON.stringify(encryptValue(value, key));
+const toProducer = (r: typeof s.producers.$inferSelect, key: Uint8Array): ProducerRow => ({
   ...r,
   landSizeAcres: Number(r.landSizeAcres),
+  credSalt: decryptSecret(r.credSalt, key),
 });
 
+const toDelivery = (r: typeof s.deliveries.$inferSelect, key: Uint8Array): DeliveryRow => ({
+  ...r, deliverySecret: r.deliverySecret ? decryptSecret(r.deliverySecret, key) : null,
+}) as DeliveryRow;
+
 export class DrizzleStore implements Store {
-  constructor(private readonly db: Db) {}
+  constructor(private readonly db: Db, private readonly encryptionKey: Uint8Array) {
+    if (encryptionKey.byteLength !== 32) throw new Error('Database secret encryption key must be 32 bytes');
+  }
 
   async insertProducer(p: ProducerRow) {
-    await this.db.insert(s.producers).values({ ...p, landSizeAcres: String(p.landSizeAcres) });
+    await this.db.insert(s.producers).values({
+      ...p, landSizeAcres: String(p.landSizeAcres), credSalt: encryptSecret(p.credSalt, this.encryptionKey),
+    });
   }
 
   async findProducer(code: string) {
     const [r] = await this.db.select().from(s.producers).where(eq(s.producers.producerCode, code));
-    return r ? toProducer(r) : null;
+    return r ? toProducer(r, this.encryptionKey) : null;
   }
 
   async findProducerByPhone(phone: string) {
     const [r] = await this.db.select().from(s.producers).where(eq(s.producers.growerPhone, phone));
-    return r ? toProducer(r) : null;
+    return r ? toProducer(r, this.encryptionKey) : null;
   }
 
   async listProducers(issuerId: string) {
     const rows = await this.db.select().from(s.producers)
       .where(eq(s.producers.issuerId, issuerId)).orderBy(s.producers.createdAt);
-    return rows.map(toProducer);
+    return rows.map((r) => toProducer(r, this.encryptionKey));
   }
 
   async openGrams(producerCode: string) {
@@ -47,41 +59,49 @@ export class DrizzleStore implements Store {
   }
 
   async insertDelivery(d: Omit<DeliveryRow, 'id' | 'createdAt'>) {
-    const [r] = await this.db.insert(s.deliveries).values(d).returning();
-    return r as DeliveryRow;
+    const [r] = await this.db.insert(s.deliveries).values({
+      ...d, deliverySecret: d.deliverySecret === null ? null : encryptSecret(d.deliverySecret, this.encryptionKey),
+    }).returning();
+    return toDelivery(r!, this.encryptionKey);
   }
 
   async findDelivery(id: string) {
     const [r] = await this.db.select().from(s.deliveries).where(eq(s.deliveries.id, id));
-    return (r as DeliveryRow | undefined) ?? null;
+    return r ? toDelivery(r, this.encryptionKey) : null;
   }
 
   async latestPendingDelivery(producerCode: string) {
     const [r] = await this.db.select().from(s.deliveries)
       .where(and(eq(s.deliveries.producerCode, producerCode), eq(s.deliveries.status, 'pending')))
       .orderBy(desc(s.deliveries.createdAt)).limit(1);
-    return (r as DeliveryRow | undefined) ?? null;
+    return r ? toDelivery(r, this.encryptionKey) : null;
   }
 
   async updateDelivery(id: string, patch: Partial<Omit<DeliveryRow, 'id'>>) {
-    await this.db.update(s.deliveries).set(patch).where(eq(s.deliveries.id, id));
+    await this.db.update(s.deliveries).set({
+      ...patch,
+      ...(patch.deliverySecret === undefined ? {} : {
+        deliverySecret: patch.deliverySecret === null ? null : encryptSecret(patch.deliverySecret, this.encryptionKey),
+      }),
+    }).where(eq(s.deliveries.id, id));
   }
 
   async listDeliveries(collectorId: string) {
     const rows = await this.db.select().from(s.deliveries)
       .where(eq(s.deliveries.collectorId, collectorId)).orderBy(desc(s.deliveries.createdAt));
-    return rows as DeliveryRow[];
+    return rows.map((r) => toDelivery(r, this.encryptionKey));
   }
 
   async getTotal(producerCode: string) {
     const [r] = await this.db.select().from(s.producerTotals).where(eq(s.producerTotals.producerCode, producerCode));
-    return r ? { producerCode: r.producerCode, totalG: r.totalG, totalSalt: r.totalSalt, totalCommit: r.totalCommit } : null;
+    return r ? { producerCode: r.producerCode, totalG: r.totalG, totalSalt: decryptSecret(r.totalSalt, this.encryptionKey), totalCommit: r.totalCommit } : null;
   }
 
   async saveTotal(t: TotalRow) {
-    await this.db.insert(s.producerTotals).values(t).onConflictDoUpdate({
+    const encrypted = { ...t, totalSalt: encryptSecret(t.totalSalt, this.encryptionKey) };
+    await this.db.insert(s.producerTotals).values(encrypted).onConflictDoUpdate({
       target: s.producerTotals.producerCode,
-      set: { totalG: t.totalG, totalSalt: t.totalSalt, totalCommit: t.totalCommit, updatedAt: new Date() },
+      set: { totalG: t.totalG, totalSalt: encrypted.totalSalt, totalCommit: t.totalCommit, updatedAt: new Date() },
     });
   }
 
@@ -128,8 +148,9 @@ export class DrizzleStore implements Store {
 
   async updateProducer(code: string, patch: Partial<Omit<ProducerRow, 'producerCode'>>) {
     const { landSizeAcres, ...rest } = patch;
+    const encrypted = rest.credSalt === undefined ? rest : { ...rest, credSalt: encryptSecret(rest.credSalt, this.encryptionKey) };
     await this.db.update(s.producers)
-      .set({ ...rest, ...(landSizeAcres === undefined ? {} : { landSizeAcres: String(landSizeAcres) }) })
+      .set({ ...encrypted, ...(landSizeAcres === undefined ? {} : { landSizeAcres: String(landSizeAcres) }) })
       .where(eq(s.producers.producerCode, code));
   }
 
@@ -157,7 +178,7 @@ export class DrizzleStore implements Store {
       .leftJoin(s.batchDeliveries, eq(s.batchDeliveries.deliveryId, s.purchases.deliveryId))
       .where(and(eq(s.purchases.exporterId, exporterId), isNull(s.batchDeliveries.batchId)))
       .orderBy(asc(s.deliveries.createdAt));
-    return rows.map((r) => r.d as DeliveryRow);
+    return rows.map((r) => toDelivery(r.d, this.encryptionKey));
   }
 
   async insertBatch(b: BatchRow, deliveryIds: string[], certIds: string[]) {

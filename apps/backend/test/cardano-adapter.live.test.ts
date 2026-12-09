@@ -9,7 +9,7 @@ const enabled = process.env.CARDANO_LIVE_TESTS === '1';
 describe.skipIf(!enabled)('Cardano Preprod live adapter', () => {
   it('publishes and reads an iss.reg record on Preprod', async () => {
     let confirmationMs: number | undefined;
-    const adapter = CardanoAdapter.fromEnv(process.env, { onConfirmed: (_txId, elapsed) => { confirmationMs = elapsed; } });
+    const adapter = await CardanoAdapter.fromEnv(process.env, { onConfirmed: (_txId, elapsed) => { confirmationMs = elapsed; } });
     const id = `F1-LIVE-${Date.now()}-${randomBytes(4).toString('hex')}`;
     const record = issuerRegistrationRecord({
       id, role: 'gi', prod: 'cinnamon', name: 'F1 Preprod adapter smoke test',

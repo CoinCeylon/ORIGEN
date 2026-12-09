@@ -2,6 +2,7 @@ import { RULEBOOKS, type RegisterProducerRequest } from '@cop/shared';
 import { DomainError } from '../domain/errors';
 import { isSmallholder } from '../domain/capacity';
 import { h, randomHex32 } from '../infrastructure/hashing';
+import { chunk64, payloadHash, signHash } from '@cop/crypto';
 import type { Deps } from './deps';
 
 /** Flow 13.2: GI issuer registers a producer. */
@@ -27,6 +28,7 @@ export async function registerProducer(deps: Deps, issuerId: string, req: Regist
   const smallholder = isSmallholder(req.landSizeAcres);
   const growerSecret = randomHex32();
   const growerPk = h('cop:grower', growerSecret);
+  await deps.keyStore.set(`compact.grower.${req.producerCode}`, growerSecret);
   const credSalt = randomHex32();
   const credCommit = h('cop:cred', req.producerCode, req.product, req.districtId, capacityG,
     req.giEligible, smallholder, periodYear, issuerId, growerPk, credSalt);
@@ -41,7 +43,7 @@ export async function registerProducer(deps: Deps, issuerId: string, req: Regist
   await deps.store.insertProducer({
     producerCode: req.producerCode, product: req.product, districtId: req.districtId,
     landSizeAcres: req.landSizeAcres, capacityG, giEligible: req.giEligible, smallholder, periodYear,
-    growerPhone: req.growerPhone, growerPk, growerSecret, credSalt, credCommit, producerKey,
+    growerPhone: req.growerPhone, growerPk, credSalt, credCommit, producerKey,
     leafIndex: tx.leafIndex, issuerId, revoked: false,
     aiCheck: { ...aiCheck, overrideReason: req.overrideReason ?? null }, midnightTx: tx.txId,
   });
@@ -64,9 +66,15 @@ export async function revokeProducer(deps: Deps, issuerId: string, producerCode:
   if (p.revoked) throw new DomainError('BAD_STATE', 'Already revoked');
   const revocationCode = h('cop:rev', p.credCommit);
   const mn = await deps.ports.origin.revokeCredential({ revocationCode });
-  // TODO(M2): sign cred.rev with the GI issuer's Ed25519 key.
+  const d = new Date().toISOString().slice(0, 10);
+  const issuerKeyName = `ed25519.issuer.${issuerId}.private`;
+  const signingKey = deps.keyStore.has(issuerKeyName)
+    ? deps.keyStore.get(issuerKeyName)
+    : deps.keyStore.get('ed25519.issuer.gi.private');
+  const signature = await signHash(payloadHash({ rc: revocationCode, iss: issuerId, d }),
+    signingKey);
   const ada = await deps.ports.registry.publish(
-    { v: 1, t: 'cred.rev', sim: true, rc: revocationCode, iss: issuerId, d: new Date().toISOString().slice(0, 10) },
+    { v: 1, t: 'cred.rev', sim: true, rc: revocationCode, iss: issuerId, d, sig: chunk64(signature) },
     'backend',
   );
   await deps.store.updateProducer(producerCode, { revoked: true });

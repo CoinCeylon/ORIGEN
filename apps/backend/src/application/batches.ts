@@ -128,7 +128,7 @@ export async function proveAndPublish(deps: Deps, batchId: string) {
     }))),
     exp: batch.exporterId,
   };
-  record.sig = chunk64(await signHash(payloadHash(record), exporter.ed25519Sk));
+  record.sig = chunk64(await signHash(payloadHash(record), deps.keyStore.get(`ed25519.exporter.${batch.exporterId}.private`)));
 
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {

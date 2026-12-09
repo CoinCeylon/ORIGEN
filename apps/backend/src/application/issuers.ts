@@ -8,14 +8,28 @@ const today = () => new Date().toISOString().slice(0, 10);
 /** Admin creates a simulated issuer: keys + public registration on Cardano (iss.reg). */
 export async function createIssuer(deps: Deps, req: CreateIssuerRequest) {
   if (await deps.store.findIssuer(req.issuerId)) throw new DomainError('DUPLICATE', `Issuer ${req.issuerId} exists`);
-  const keys = await generateKeyPair();
+  const existingPrivate = `ed25519.issuer.${req.issuerId}.private`;
+  const rolePrefix = `ed25519.issuer.${req.role}`;
+  const useBootstrap = deps.keyStore.has(`${rolePrefix}.private`) && !deps.keyStore.has(`issuer.role-used.${req.role}`);
+  const keys = deps.keyStore.has(existingPrivate)
+    ? { privateKey: deps.keyStore.get(existingPrivate), publicKey: deps.keyStore.get(`ed25519.issuer.${req.issuerId}.public`) }
+    : useBootstrap
+      ? { privateKey: deps.keyStore.get(`${rolePrefix}.private`), publicKey: deps.keyStore.get(`${rolePrefix}.public`) }
+      : await generateKeyPair();
+  if (!deps.keyStore.has(existingPrivate)) {
+    await deps.keyStore.setMany({
+      [existingPrivate]: keys.privateKey,
+      [`ed25519.issuer.${req.issuerId}.public`]: keys.publicKey,
+      ...(useBootstrap ? { [`issuer.role-used.${req.role}`]: '1' } : {}),
+    });
+  }
   const tx = await deps.ports.registry.publish(
     { v: 1, t: 'iss.reg', sim: true, id: req.issuerId, role: req.role, prod: req.product, name: req.name, pk: keys.publicKey },
     'admin',
   );
   await deps.store.insertIssuer({
     id: req.issuerId, role: req.role, product: req.product, name: req.name,
-    ed25519Pk: keys.publicKey, ed25519Sk: keys.privateKey, status: 'active', cardanoTx: tx.txId,
+    ed25519Pk: keys.publicKey, status: 'active', cardanoTx: tx.txId,
   });
   return { issuerId: req.issuerId, publicKey: keys.publicKey, cardanoTx: tx.txId };
 }
