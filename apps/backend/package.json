@@ -14,22 +14,23 @@
     "dev:memory": "tsx watch src/dev-memory.ts"
   },
   "dependencies": {
+    "@cop/crypto": "workspace:*",
     "@cop/shared": "workspace:*",
     "@fastify/cors": "^11.4.3",
     "@fastify/jwt": "^10.2.9",
-    "fastify": "^5.12.8",
-    "zod": "^4.6.7",
+    "@fastify/rate-limit": "^11.3.0",
     "drizzle-orm": "0.45.4",
+    "fastify": "^5.12.8",
     "pg": "^8.23.1",
-    "@cop/crypto": "workspace:*"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
     "@types/node": "^22",
+    "@types/pg": "^8.23.1",
+    "drizzle-kit": "0.31.11",
     "tsx": "^4.23.15",
     "typescript": "5.9.3",
-    "vitest": "^5.1.2",
-    "drizzle-kit": "0.31.11",
-    "@types/pg": "^8.23.1",
-    "@electric-sql/pglite": "^0.6.1"
+    "vitest": "^5.1.2"
   }
 }

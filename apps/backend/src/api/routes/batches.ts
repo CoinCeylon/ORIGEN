@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { BatchRequest } from '@cop/shared';
+import { BatchRequest, VerifyResult } from '@cop/shared';
 import type { Config } from '../../config';
 import type { Deps } from '../../application/deps';
 import { createBatchDraft, getBatch, submitBatch } from '../../application/batches';
@@ -26,9 +26,13 @@ export async function batchRoutes(app: FastifyInstance, { deps, config }: { deps
     return getBatch(deps, req.user.partyId, id, config.WEB_ORIGIN);
   });
 
-  // Public: the buyer portal. Never returns producer names, per-delivery weights or prices.
-  app.get('/verify/:batchId', async (req) => {
-    const { batchId } = z.object({ batchId: z.string().max(64) }).parse(req.params);
-    return verifyBatch(deps, batchId);
-  });
+  app.get(
+    '/verify/:batchId',
+    {
+      config: { rateLimit: { max: config.RATE_LIMIT_VERIFY ?? 60, timeWindow: '1 minute' } },    },
+    async (req) => {
+      const { batchId } = z.object({ batchId: z.string().max(64) }).parse(req.params);
+      return VerifyResult.parse(await verifyBatch(deps, batchId));
+    },
+  );
 }
