@@ -10,7 +10,7 @@ export type TxRef = { txId: string };
 export interface OriginLedgerPort {
   readonly kind: 'mock' | 'real';
   issueCredential(input: { credCommit: string; producerKey: string }): Promise<TxRef & { leafIndex: number }>;
-  recordDelivery(input: { deliveryCommit: string; producerKey: string }): Promise<TxRef & { leafIndex: number }>;
+  recordDelivery(input: { deliveryCommit: string; producerKey: string; newTotalCommit: string }): Promise<TxRef & { leafIndex: number }>;
   revokeCredential(input: { revocationCode: string }): Promise<TxRef>;
   /** Fails (throws OriginProofError) if a nullifier was already spent — the circuit's reuse guard. */
   createBatch(input: MidnightBatchInput): Promise<TxRef>;

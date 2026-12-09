@@ -13,6 +13,9 @@ importers:
       '@cop/crypto':
         specifier: workspace:*
         version: link:../../packages/crypto
+      '@cop/origin':
+        specifier: workspace:*
+        version: link:../../contracts/origin
       '@cop/shared':
         specifier: workspace:*
         version: link:../../packages/shared

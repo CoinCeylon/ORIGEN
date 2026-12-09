@@ -1,18 +1,21 @@
-// Off-chain mirror of the contract's hashes and commitments (design §6.2, ADR 0002).
+// Off-chain mirror of the contract's hashes and commitments (design §6.2, ADR 0002, ADR 0003).
 // Every function returns exactly the bytes the matching pure circuit in origin.compact returns;
 // test/credentials.test.ts cross-checks them. Built only on @midnight-ntwrk/compact-runtime
 // (persistentHash / persistentCommit) and node:crypto, so the backend can use it without the
-// compiled contract.
+// compiled contract. The backend imports it as `@cop/origin/commitments`.
 import { createHash, randomBytes } from 'node:crypto';
 import {
   CompactTypeBoolean,
   CompactTypeBytes,
+  CompactTypeMerkleTreePath,
   CompactTypeUnsignedInteger,
   CompactTypeVector,
   persistentCommit,
   persistentHash,
+  StateBoundedMerkleTree,
   type Alignment,
   type CompactType,
+  type MerkleTreePath,
   type Value,
 } from '@midnight-ntwrk/compact-runtime';
 
@@ -82,6 +85,13 @@ function tuple<T extends unknown[]>(...types: { [K in keyof T]: CompactType<T[K]
 const credTuple = tuple<[Uint8Array, CredentialFields]>(bytes32, credentialFieldsType);
 const pkeyTuple = tuple<[Uint8Array, Uint8Array, bigint]>(bytes32, bytes32, uint16);
 const totTuple = tuple<[Uint8Array, Uint8Array, bigint]>(bytes32, bytes32, uint64);
+const dlvTuple = tuple<[Uint8Array, Uint8Array, Uint8Array, Uint8Array, bigint, bigint, Uint8Array]>(
+  bytes32, bytes32, bytes32, bytes32, uint64, uint16, bytes32,
+);
+
+/** Tree heights of the contract's HistoricMerkleTrees (§7.1). */
+export const CREDENTIALS_TREE_HEIGHT = 10;
+export const DELIVERIES_TREE_HEIGHT = 12;
 
 // ---- Helpers ----
 /** Compact pad(32, s): UTF-8 bytes of s, zero-padded to 32. */
@@ -100,6 +110,13 @@ function check32(name: string, b: Uint8Array): Uint8Array {
 
 const keyHash = (t: string, secret: Uint8Array): Uint8Array =>
   persistentHash(vec2Bytes32, [tag(t), check32('secret', secret)]);
+
+/** Hex <-> bytes, for values stored as char(64) hex in Postgres. */
+export const toHex = (b: Uint8Array): string => Buffer.from(b).toString('hex');
+export function fromHex(hex: string, name = 'value'): Uint8Array {
+  if (!/^[0-9a-fA-F]{64}$/.test(hex)) throw new Error(`${name} must be 64 hex characters`);
+  return new Uint8Array(Buffer.from(hex, 'hex'));
+}
 
 /** A fresh 32-byte salt from the OS CSPRNG. */
 export const randomSalt = (): Uint8Array => new Uint8Array(randomBytes(32));
@@ -135,3 +152,75 @@ export function totalCommit(pk: Uint8Array, totalG: bigint, salt: Uint8Array): U
 /** H('cop:rev', credCommit). */
 export const revocationCode = (cc: Uint8Array): Uint8Array =>
   persistentHash(vec2Bytes32, [tag('cop:rev'), check32('credCommit', cc)]);
+
+/** H('cop:dlv', deliverySecret, producerKey, credCommit, grams, dayNumber, collectorKeyHash). */
+export function deliveryCommit(input: {
+  deliverySecret: Uint8Array;
+  producerKey: Uint8Array;
+  credCommit: Uint8Array;
+  grams: bigint;
+  dayNumber: bigint;
+  collectorKeyHash: Uint8Array;
+}): Uint8Array {
+  return persistentHash(dlvTuple, [
+    tag('cop:dlv'),
+    check32('deliverySecret', input.deliverySecret),
+    check32('producerKey', input.producerKey),
+    check32('credCommit', input.credCommit),
+    input.grams,
+    input.dayNumber,
+    check32('collectorKeyHash', input.collectorKeyHash),
+  ]);
+}
+
+/** H('cop:nul', deliverySecret) (§6.2); spent in createBatch. */
+export const nullifier = (deliverySecret: Uint8Array): Uint8Array =>
+  persistentHash(vec2Bytes32, [tag('cop:nul'), check32('deliverySecret', deliverySecret)]);
+
+// ---- Day numbers (ADR 0003 D7) ----
+const DAY_ZERO_MS = Date.UTC(2026, 0, 1);
+const MS_PER_DAY = 86_400_000;
+
+/** Days since 2026-01-01 (UTC) for an ISO calendar date 'YYYY-MM-DD'; fits the contract's Uint<16>. */
+export function dayNumber(isoDate: string): bigint {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  if (!m) throw new Error(`date must be YYYY-MM-DD, got ${isoDate}`);
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const ms = Date.UTC(y, mo - 1, d);
+  const back = new Date(ms);
+  if (back.getUTCFullYear() !== y || back.getUTCMonth() !== mo - 1 || back.getUTCDate() !== d) {
+    throw new Error(`not a calendar date: ${isoDate}`);
+  }
+  const days = (ms - DAY_ZERO_MS) / MS_PER_DAY;
+  if (days < 0 || days > 65_535) throw new Error(`date out of range (2026-01-01 .. +65535 days): ${isoDate}`);
+  return BigInt(days);
+}
+
+// ---- Merkle paths ----
+/**
+ * Path of leaves[index] in a fresh tree of the given height holding `leaves` at indices 0..n-1 in
+ * insertion order, i.e. the tree the contract builds with insert(). Uses the same onchain-runtime
+ * tree and path encoding as the compiled contract's ledger pathForLeaf. Historic roots stay valid
+ * in the contract, so a path computed from any prefix of the leaves that includes the leaf works.
+ */
+export function merklePath(height: number, leaves: readonly Uint8Array[], index: number): MerkleTreePath<Uint8Array> {
+  if (!Number.isInteger(index) || index < 0 || index >= leaves.length) {
+    throw new Error(`leaf index ${index} out of range (0..${leaves.length - 1})`);
+  }
+  if (leaves.length > 2 ** height) throw new Error(`${leaves.length} leaves do not fit a tree of height ${height}`);
+  const aligned = (leaf: Uint8Array) => ({ value: bytes32.toValue(check32('leaf', leaf)), alignment: bytes32.alignment() });
+  let tree = new StateBoundedMerkleTree(height);
+  leaves.forEach((leaf, i) => {
+    tree = tree.update(BigInt(i), aligned(leaf));
+  });
+  const path = tree.rehash().pathForLeaf(BigInt(index), aligned(leaves[index]!));
+  return new CompactTypeMerkleTreePath(height, bytes32).fromValue(path.value);
+}
+
+/** Path of credential leaves[index] in the credentials tree (height 10). */
+export const credentialPath = (leaves: readonly Uint8Array[], index: number): MerkleTreePath<Uint8Array> =>
+  merklePath(CREDENTIALS_TREE_HEIGHT, leaves, index);
+
+/** Path of delivery leaves[index] in the deliveries tree (height 12); for createBatch. */
+export const deliveryPath = (leaves: readonly Uint8Array[], index: number): MerkleTreePath<Uint8Array> =>
+  merklePath(DELIVERIES_TREE_HEIGHT, leaves, index);

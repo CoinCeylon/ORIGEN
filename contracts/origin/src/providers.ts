@@ -13,7 +13,8 @@ export type OriginCircuits =
   | 'registerCollector'
   | 'registerExporter'
   | 'issueCredential'
-  | 'revokeCredential';
+  | 'revokeCredential'
+  | 'recordDelivery';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- as in the official example
 export type OriginProviders = MidnightProviders<any>;
 

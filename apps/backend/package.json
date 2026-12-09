@@ -23,7 +23,8 @@
     "zod": "^4.6.7",
     "drizzle-orm": "0.45.4",
     "pg": "^8.23.1",
-    "@cop/crypto": "workspace:*"
+    "@cop/crypto": "workspace:*",
+    "@cop/origin": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22",

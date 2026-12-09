@@ -2,6 +2,7 @@ import { chunk64, payloadHash, signHash } from '@cop/crypto';
 import { Product, RULEBOOKS, overallResult, type BatchRequest, type CheckResult, type PublicClaims } from '@cop/shared';
 import { assertTransition, computeClaims, originPreChecks, type BatchInput } from '../domain/batch-rules';
 import { DomainError } from '../domain/errors';
+import { fromHex, nullifier, toHex } from '@cop/origin/commitments';
 import { h } from '../infrastructure/hashing';
 import { verifyCertificates } from './certificates';
 import type { Deps } from './deps';
@@ -91,7 +92,10 @@ export async function proveAndPublish(deps: Deps, batchId: string) {
   const claims = batch.claims as PublicClaims;
 
   // --- Midnight: createBatch -------------------------------------------------
-  const nullifiers = inputs.map((d) => h('cop:nul', d.deliverySecret ?? ''));
+  const nullifiers = inputs.map((d) => {
+    if (!d.deliverySecret) throw new DomainError('DELIVERY_UNKNOWN', `Delivery ${d.deliveryId} was never recorded`);
+    return toHex(nullifier(fromHex(d.deliverySecret, 'deliverySecret')));
+  });
   const fingerprint = h('cop:batch', batch.batchIdHash, batch.product, batch.weightG,
     payloadHash(claims), batch.certResultsHash ?? '', h('cop:nroot', ...[...nullifiers].sort()));
   const districtsMask = inputs.reduce((m, d) => m | (1 << d.districtId), 0);
