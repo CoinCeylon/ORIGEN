@@ -1,7 +1,8 @@
-import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { BlockfrostProvider, KoiosProvider, MeshTxBuilder, MeshWallet } from '@meshsdk/core';
 import type { ChainRecord, PublicRegistryPort, RegistryRecord, Signer, TxRef } from '../../application/ports';
 import { decodeRegistryRecord, toCardanoMetadata, validateRegistryRecord } from './records';
+import { EncryptedFileKeyStore, type KeyStore } from '../keystore/key-store';
 
 const METADATA_LABEL = 20261;
 const PAGE_SIZE = 100;
@@ -19,8 +20,7 @@ type WalletSet = { admin: MeshWallet; exporter: MeshWallet };
 export type CardanoAdapterOptions = {
   apiUrl: string;
   apiKey: string;
-  adminMnemonicFile: string;
-  exporterMnemonicFile: string;
+  keyStore: KeyStore;
   koiosApiKey?: string;
   fetch?: typeof globalThis.fetch;
   sleep?: (ms: number) => Promise<void>;
@@ -41,7 +41,7 @@ function safeApiUrl(rawUrl: string, apiKey: string): string {
 
 function parseMnemonic(contents: string): string[] {
   const words = contents.trim().split(/\s+/);
-  if (words.length !== 24 || words.some((word) => !word)) throw new Error('Cardano mnemonic file must contain 24 words');
+  if (words.length !== 24 || words.some((word) => !word)) throw new Error('Cardano mnemonic must contain 24 words');
   return words;
 }
 
@@ -97,17 +97,19 @@ export class CardanoAdapter implements PublicRegistryPort {
     this.sleep = options.sleep ?? delay;
   }
 
-  static fromEnv(env: NodeJS.ProcessEnv = process.env, overrides: Partial<CardanoAdapterOptions> = {}): CardanoAdapter {
+  static async fromEnv(env: NodeJS.ProcessEnv = process.env, overrides: Partial<CardanoAdapterOptions> = {}): Promise<CardanoAdapter> {
     if (env.CARDANO_NETWORK && env.CARDANO_NETWORK !== 'preprod') throw new Error('Cardano adapter only supports Preprod');
     const required = (key: string) => {
       const value = env[key];
       if (!value) throw new Error(`${key} is required`);
       return value;
     };
+    const keyStore = overrides.keyStore ?? await EncryptedFileKeyStore.open(
+      path.resolve(process.cwd(), env.KEYSTORE_FILE ?? '../../secrets/keystore.json.enc'), required('KEYSTORE_PASSPHRASE'),
+    );
     return new CardanoAdapter({
       apiUrl: required('CARDANO_API_URL'), apiKey: required('CARDANO_API_KEY'),
-      adminMnemonicFile: env.CARDANO_ADMIN_MNEMONIC_FILE ?? '../../secrets/admin.mnemonic',
-      exporterMnemonicFile: env.CARDANO_EXPORTER_MNEMONIC_FILE ?? '../../secrets/exporter.mnemonic',
+      keyStore,
       koiosApiKey: env.KOIOS_API_KEY,
       ...overrides,
     });
@@ -116,11 +118,8 @@ export class CardanoAdapter implements PublicRegistryPort {
   private async walletSet(): Promise<WalletSet> {
     if (!this.wallets) {
       this.wallets = (async () => {
-        const [adminText, exporterText] = await Promise.all([
-          readFile(this.options.adminMnemonicFile, 'utf8'), readFile(this.options.exporterMnemonicFile, 'utf8'),
-        ]);
-        const admin = new MeshWallet({ networkId: 0, fetcher: this.meshProvider, submitter: this.meshProvider, key: { type: 'mnemonic', words: parseMnemonic(adminText) } });
-        const exporter = new MeshWallet({ networkId: 0, fetcher: this.meshProvider, submitter: this.meshProvider, key: { type: 'mnemonic', words: parseMnemonic(exporterText) } });
+        const admin = new MeshWallet({ networkId: 0, fetcher: this.meshProvider, submitter: this.meshProvider, key: { type: 'mnemonic', words: parseMnemonic(this.options.keyStore.get('cardano.admin.mnemonic')) } });
+        const exporter = new MeshWallet({ networkId: 0, fetcher: this.meshProvider, submitter: this.meshProvider, key: { type: 'mnemonic', words: parseMnemonic(this.options.keyStore.get('cardano.exporter.mnemonic')) } });
         await Promise.all([admin.init(), exporter.init()]);
         return { admin, exporter };
       })();

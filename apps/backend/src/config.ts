@@ -15,6 +15,8 @@ const Env = z.object({
   DEMO_JWT_SECRET: z.string().min(8).default('dev-only-change-me'),
   AI_URL: z.string().default('http://localhost:8000'),
   STORAGE_DIR: z.string().default('./storage'),
+  KEYSTORE_FILE: z.string().default('../../secrets/keystore.json.enc'),
+  KEYSTORE_PASSPHRASE: z.string().default(''),
 });
 
 export type Config = z.infer<typeof Env>;

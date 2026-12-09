@@ -6,6 +6,7 @@ import { buildServer } from '../src/api/server';
 import { MIGRATIONS_DIR } from '../src/infrastructure/db/client';
 import { DrizzleStore, type Db } from '../src/infrastructure/db/drizzle-store';
 import * as schema from '../src/infrastructure/db/schema';
+import { createMemoryKeyStore } from '../src/infrastructure/keystore/key-store';
 import {
   MemoryDocumentStore, MockAnomaly, MockOriginLedger, MockPublicRegistry,
 } from '../src/infrastructure/mock/mock-ports';
@@ -25,10 +26,11 @@ export async function createTestApp() {
   const origin = new MockOriginLedger();
   const registry = new MockPublicRegistry();
   const documents = new MemoryDocumentStore();
-  const store = new DrizzleStore(db as unknown as Db);
+  const keyStore = await createMemoryKeyStore();
+  const store = new DrizzleStore(db as unknown as Db, keyStore.dataKey);
   const app = await buildServer(loadConfig({ CHAIN_MODE: 'mock' }), {
     store,
-    ports: { origin, registry, anomaly: new MockAnomaly(), documents },
+    ports: { origin, registry, anomaly: new MockAnomaly(), documents }, keyStore,
     schedule: (_name, job) => { jobs.push(job()); },
   });
   await app.ready();
@@ -40,5 +42,5 @@ export async function createTestApp() {
   const flush = async () => { await Promise.all(jobs.splice(0)); };
   const close = async () => { await app.close(); await pg.close(); };
 
-  return { app, origin, registry, documents, store, login, flush, close };
+  return { app, origin, registry, documents, store, keyStore, login, flush, close };
 }

@@ -21,9 +21,8 @@ export const producers = issuer.table('producers', {
   periodYear: smallint('period_year').notNull(),
   growerPhone: text('grower_phone').notNull(),
   growerPk: char('grower_pk', { length: 64 }).notNull(),
-  // TODO(M2): move to the encrypted key store; plaintext only while in mock mode.
-  growerSecret: char('grower_secret', { length: 64 }).notNull(),
-  credSalt: char('cred_salt', { length: 64 }).notNull(),
+  // AES-GCM envelope written by DrizzleStore; never persisted as plaintext.
+  credSalt: text('cred_salt').notNull(),
   credCommit: char('cred_commit', { length: 64 }).notNull().unique(),
   producerKey: char('producer_key', { length: 64 }).notNull().unique(),
   leafIndex: integer('leaf_index'),
@@ -43,8 +42,7 @@ export const deliveries = collector.table('deliveries', {
   grams: bigint('grams', { mode: 'number' }).notNull(),
   deliveryDate: date('delivery_date', { mode: 'string' }).notNull(),
   status: text('status', { enum: ['pending', 'confirmed', 'rejected', 'recorded', 'transferred'] }).notNull(),
-  // TODO(M2): encrypt at application level (AES-GCM) before storing.
-  deliverySecret: char('delivery_secret', { length: 64 }),
+  deliverySecret: text('delivery_secret'),
   deliveryCommit: char('delivery_commit', { length: 64 }).unique(),
   leafIndex: integer('leaf_index'),
   midnightTx: text('midnight_tx'),
@@ -60,7 +58,7 @@ export const deliveries = collector.table('deliveries', {
 export const producerTotals = collector.table('producer_totals', {
   producerCode: text('producer_code').primaryKey().references(() => producers.producerCode),
   totalG: bigint('total_g', { mode: 'number' }).notNull(),
-  totalSalt: char('total_salt', { length: 64 }).notNull(),
+  totalSalt: text('total_salt').notNull(),
   totalCommit: char('total_commit', { length: 64 }).notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
@@ -83,7 +81,6 @@ export const issuers = issuer.table('issuers', {
   name: text('name').notNull(),
   ed25519Pk: char('ed25519_pk', { length: 64 }).notNull(),
   // TODO(M2): move to the encrypted key store (design §6.1); never in the DB in real mode.
-  ed25519Sk: char('ed25519_sk', { length: 64 }).notNull(),
   status: text('status', { enum: ['active', 'suspended'] }).notNull().default('active'),
   cardanoTx: text('cardano_tx'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -115,7 +112,6 @@ export const exporters = exporter.table('exporters', {
   id: text('id').primaryKey(),
   ed25519Pk: char('ed25519_pk', { length: 64 }).notNull(),
   // TODO(M2): move to the encrypted key store.
-  ed25519Sk: char('ed25519_sk', { length: 64 }).notNull(),
   cardanoTx: text('cardano_tx'),
 });
 
