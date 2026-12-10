@@ -39,9 +39,18 @@ beforeAll(async () => {
       payload: { issuerId, role, name: `${issuerId} (simulated)`, product: 'cinnamon' } });
     expect(res.statusCode).toBe(201);
   }
+  // EDB / SLSI certificate issuers do not get credential-issuing authority on Midnight.
+  expect(t.origin.issuerKeys.size).toBe(0);
 });
 
 describe('issue certificates (13.4)', () => {
+  it('registers a GI issuer key on Midnight but does not register certificate issuers', async () => {
+    const res = await t.app.inject({ method: 'POST', url: '/issuers', headers: admin,
+      payload: { issuerId: 'GI-K1-SIM', role: 'gi', name: 'GI test issuer', product: 'cinnamon' } });
+    expect(res.statusCode).toBe(201);
+    expect(t.origin.issuerKeys.size).toBe(1);
+  });
+
   it('publishes a fingerprint, not the document, on Cardano', async () => {
     const id = await pcc();
     const fp = t.registry.records.find((r) => r.record.t === 'cert.fp' && r.record.cid === id)!;

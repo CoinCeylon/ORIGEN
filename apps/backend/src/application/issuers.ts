@@ -30,6 +30,9 @@ export async function createIssuer(deps: Deps, req: CreateIssuerRequest) {
   const compactSecret = !deps.keyStore.has(`compact.issuer.${req.issuerId}`) && deps.keyStore.has(roleSecret)
     ? fromHex(deps.keyStore.get(roleSecret), roleSecret)
     : issuerSecret(deps, req.issuerId);
+  // A real Midnight contract only accepts credentials from registered issuer keys.
+  // registerKey is idempotent in both the real adapter and mock port.
+  if (req.role === 'gi') await deps.ports.origin.registerKey({ issuerSecret: compactSecret });
   const tx = await deps.ports.registry.publish({
     v: 1, t: 'iss.reg', sim: true, id: req.issuerId, role: req.role, prod: req.product, name: req.name, pk: keys.publicKey,
     kh: toHex(issuerKeyHash(compactSecret)),
