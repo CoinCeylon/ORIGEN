@@ -1,0 +1,38 @@
+{
+  "name": "@cop/hello-world",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Task 1 toolchain check: the official Midnight hello-world contract, deployed and called on the local network (pnpm chain:up).",
+  "type": "module",
+  "scripts": {
+    "compile": "compact compile hello-world.compact managed/hello-world",
+    "check": "pnpm compile && tsc --noEmit",
+    "wait:dust": "tsx scripts/wait-for-dust.ts",
+    "test:local": "vitest run",
+    "hello": "pnpm check && pnpm wait:dust && pnpm test:local"
+  },
+  "dependencies": {
+    "@midnight-ntwrk/compact-runtime": "0.22.0",
+    "@midnightntwrk/midnight-js-contracts": "6.0.0",
+    "@midnightntwrk/midnight-js-http-client-proof-provider": "6.0.0",
+    "@midnightntwrk/midnight-js-indexer-public-data-provider": "6.0.0",
+    "@midnightntwrk/midnight-js-level-private-state-provider": "6.0.0",
+    "@midnightntwrk/midnight-js-node-zk-config-provider": "6.0.0",
+    "@midnightntwrk/midnight-js-protocol": "6.0.0",
+    "@midnightntwrk/midnight-js-types": "6.0.0",
+    "@midnightntwrk/testkit-js": "6.0.0",
+    "@midnightntwrk/wallet-sdk": "2.0.1",
+    "@midnightntwrk/wallet-sdk-facade": "5.0.1",
+    "pino": "^10.4.0",
+    "pino-pretty": "^13.2.0",
+    "rxjs": "^7.8.2",
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/ws": "^8.5.9",
+    "tsx": "^4.23.15",
+    "typescript": "5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

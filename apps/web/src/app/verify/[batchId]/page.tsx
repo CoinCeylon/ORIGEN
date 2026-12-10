@@ -4,7 +4,7 @@ import { useParams } from 'next/navigation';
 import type { CheckResult } from '@cop/shared';
 import { api } from '@/lib/api';
 import { CheckRow } from '@/components/CheckRow';
-import { Card, ErrorText, Tx } from '@/components/ui';
+import { Card, ErrorText, TxLink } from '@/components/ui';
 
 const OVERALL = {
   satisfied: { title: 'All checks passed', text: 'Origin, certificates and public record all verify.', cls: 'border-leaf-600 bg-leaf-50 text-leaf-700', icon: '✓' },
@@ -58,9 +58,23 @@ export default function VerifyPage() {
         ) : null;
       })}
 
-      <p className="text-center text-xs text-stone-500">
-        Cardano <Tx id={v.cardanoTx} /> · Midnight <Tx id={v.midnight.tx} /> · Anyone can re-check these records independently.
-      </p>
+      <Card title="Public records">
+        <dl className="space-y-3 text-sm">
+          <div>
+            <dt className="text-stone-500">Cardano batch certificate (Preprod)</dt>
+            <dd className="mt-0.5"><TxLink chain="cardano" id={v.cardanoTx} label="Cardano" /></dd>
+          </div>
+          <div>
+            <dt className="text-stone-500">Midnight origin proof</dt>
+            <dd className="mt-0.5"><TxLink chain="midnight" id={v.midnight.tx} label="Midnight" /></dd>
+          </div>
+          <div>
+            <dt className="text-stone-500">Midnight contract</dt>
+            <dd className="mt-0.5"><code className="break-all rounded bg-stone-100 px-1.5 py-0.5 text-xs text-stone-700">{v.midnight.contract}</code></dd>
+          </div>
+        </dl>
+        <p className="mt-3 text-xs text-stone-500">Anyone can re-check these records independently on the public chains.</p>
+      </Card>
     </div>
   );
 }

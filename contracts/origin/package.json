@@ -1,0 +1,44 @@
+{
+  "name": "@cop/origin",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Ceylon Origin Proof Midnight contract (design \u00a77): ledger state, admin circuits, simulator tests and local deploy.",
+  "type": "module",
+  "exports": {
+    "./commitments": "./src/commitments.ts"
+  },
+  "scripts": {
+    "compile": "compact compile src/origin.compact managed/origin",
+    "compile:fast": "compact compile --skip-zk src/origin.compact managed/origin",
+    "typecheck": "pnpm compile:fast && tsc --noEmit",
+    "lint": "pnpm compile:fast && tsc --noEmit",
+    "test": "pnpm compile:fast && vitest run",
+    "wait:dust": "tsx scripts/wait-for-dust.ts",
+    "deploy": "pnpm compile && pnpm wait:dust && tsx scripts/deploy.ts",
+    "measure:record": "pnpm wait:dust && tsx scripts/measure-record-delivery.ts"
+  },
+  "dependencies": {
+    "@midnight-ntwrk/compact-runtime": "0.22.0",
+    "@midnightntwrk/midnight-js-contracts": "6.0.0",
+    "@midnightntwrk/midnight-js-http-client-proof-provider": "6.0.0",
+    "@midnightntwrk/midnight-js-indexer-public-data-provider": "6.0.0",
+    "@midnightntwrk/midnight-js-level-private-state-provider": "6.0.0",
+    "@midnightntwrk/midnight-js-node-zk-config-provider": "6.0.0",
+    "@midnightntwrk/midnight-js-protocol": "6.0.0",
+    "@midnightntwrk/midnight-js-types": "6.0.0",
+    "@midnightntwrk/testkit-js": "6.0.0",
+    "@midnightntwrk/wallet-sdk": "2.0.1",
+    "@midnightntwrk/wallet-sdk-facade": "5.0.1",
+    "pino": "^10.4.0",
+    "pino-pretty": "^13.2.0",
+    "rxjs": "^7.8.2",
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/ws": "^8.5.9",
+    "tsx": "^4.23.15",
+    "typescript": "5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

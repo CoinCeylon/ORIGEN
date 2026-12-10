@@ -1,7 +1,9 @@
 import { RULEBOOKS, type ProposeDeliveryRequest } from '@cop/shared';
 import { DomainError } from '../domain/errors';
 import { assertWithinCapacity, remainingBp } from '../domain/capacity';
-import { h, randomHex32 } from '../infrastructure/hashing';
+import * as cm from '@cop/origin/commitments';
+import { randomHex32 } from '../infrastructure/hashing';
+import { collectorSecret, growerSecretName } from './compact-secrets';
 import type { Deps } from './deps';
 
 /** Flow 13.3 step 1–2: collector proposes a delivery; grower gets an SMS. */
@@ -77,18 +79,34 @@ export async function recordDeliveryOnChain(deps: Deps, deliveryId: string) {
   // Same rule the circuit asserts: old total + grams <= capacity.
   assertWithinCapacity(total.totalG, delivery.grams, producer.capacityG);
 
-  const deliverySecret = randomHex32();
+  // The grower secret is only read here, after the grower confirmed by SMS "1" (ADR 0003 D9).
+  // The real MidnightAdapter will put it, with the openings below, into call-scoped private state.
+  if (!deps.keyStore.has(growerSecretName(producer.producerCode))) {
+    throw new DomainError('GROWER_NOT_CONFIRMED', 'No grower secret for this producer');
+  }
+
+  // Values the recordDelivery circuit recomputes (§6.2, contracts/origin/src/commitments.ts).
+  const pk = cm.fromHex(producer.producerKey, 'producerKey');
+  const deliverySecret = cm.randomSalt();
   const newTotalG = total.totalG + delivery.grams;
-  const newSalt = randomHex32();
-  const newTotalCommit = h('cop:tot', producer.producerKey, newTotalG, newSalt);
-  const deliveryCommit = h('cop:dlv', deliverySecret, producer.producerKey, producer.credCommit,
-    delivery.grams, delivery.deliveryDate, delivery.collectorId);
+  const newSalt = cm.randomSalt();
+  const newTotalCommit = cm.toHex(cm.totalCommit(pk, BigInt(newTotalG), newSalt));
+  const deliveryCommit = cm.toHex(cm.deliveryCommit({
+    deliverySecret,
+    producerKey: pk,
+    credCommit: cm.fromHex(producer.credCommit, 'credCommit'),
+    grams: BigInt(delivery.grams),
+    dayNumber: cm.dayNumber(delivery.deliveryDate),
+    collectorKeyHash: cm.collectorKeyHash(collectorSecret(deps, delivery.collectorId)),
+  }));
 
-  const tx = await deps.ports.origin.recordDelivery({ deliveryCommit, producerKey: producer.producerKey });
+  const tx = await deps.ports.origin.recordDelivery({ deliveryCommit, producerKey: producer.producerKey, newTotalCommit });
 
-  await deps.store.saveTotal({ producerCode: producer.producerCode, totalG: newTotalG, totalSalt: newSalt, totalCommit: newTotalCommit });
+  await deps.store.saveTotal({
+    producerCode: producer.producerCode, totalG: newTotalG, totalSalt: cm.toHex(newSalt), totalCommit: newTotalCommit,
+  });
   await deps.store.updateDelivery(delivery.id, {
-    status: 'recorded', deliverySecret, deliveryCommit, leafIndex: tx.leafIndex, midnightTx: tx.txId,
+    status: 'recorded', deliverySecret: cm.toHex(deliverySecret), deliveryCommit, leafIndex: tx.leafIndex, midnightTx: tx.txId,
   });
 }
 

@@ -10,11 +10,24 @@ import type { ExporterRow } from './store';
 export async function ensureExporter(deps: Deps, exporterId: string): Promise<ExporterRow> {
   const existing = await deps.store.findExporter(exporterId);
   if (existing) return existing;
-  const keys = await generateKeyPair();
+  const privateName = `ed25519.exporter.${exporterId}.private`;
+  const useBootstrap = deps.keyStore.has('ed25519.exporter.default.private') && !deps.keyStore.has('exporter.default-used');
+  const keys = deps.keyStore.has(privateName)
+    ? { privateKey: deps.keyStore.get(privateName), publicKey: deps.keyStore.get(`ed25519.exporter.${exporterId}.public`) }
+    : useBootstrap
+      ? { privateKey: deps.keyStore.get('ed25519.exporter.default.private'), publicKey: deps.keyStore.get('ed25519.exporter.default.public') }
+      : await generateKeyPair();
+  if (!deps.keyStore.has(privateName)) {
+    await deps.keyStore.setMany({
+      [privateName]: keys.privateKey,
+      [`ed25519.exporter.${exporterId}.public`]: keys.publicKey,
+      ...(useBootstrap ? { 'exporter.default-used': '1' } : {}),
+    });
+  }
   const tx = await deps.ports.registry.publish(
     { v: 1, t: 'exp.reg', sim: true, id: exporterId, pk: keys.publicKey }, 'admin',
   );
-  const row = { id: exporterId, ed25519Pk: keys.publicKey, ed25519Sk: keys.privateKey, cardanoTx: tx.txId };
+  const row = { id: exporterId, ed25519Pk: keys.publicKey, cardanoTx: tx.txId };
   await deps.store.insertExporter(row);
   return row;
 }

@@ -14,8 +14,15 @@
     "db:up": "docker compose -f infra/docker-compose.yml up -d postgres",
     "db:down": "docker compose -f infra/docker-compose.yml down",
     "db:reset": "docker compose -f infra/docker-compose.yml down -v && docker compose -f infra/docker-compose.yml up -d postgres",
+    "keys:init": "pnpm --filter @cop/backend keys:init",
     "chain:up": "docker compose -f infra/docker-compose.yml --profile midnight up -d",
-    "chain:down": "docker compose -f infra/docker-compose.yml --profile midnight down",
-    "chain:logs": "docker compose -f infra/docker-compose.yml --profile midnight logs -f"
+    "chain:down": "docker compose -f infra/docker-compose.yml --profile midnight rm --stop --force midnight-node midnight-indexer proof-server",
+    "chain:logs": "docker compose -f infra/docker-compose.yml --profile midnight logs -f",
+    "chain:hello": "pnpm --filter @cop/hello-world hello",
+    "contract:deploy": "pnpm --filter @cop/origin run deploy",
+    "ai:dev": "uv --directory services/ai run uvicorn cop_ai.api:create_app --factory --host 127.0.0.1 --port 8000 --reload",
+    "ai:test": "uv --directory services/ai run pytest",
+    "ai:lint": "uv --directory services/ai run ruff check . && uv --directory services/ai run ruff format --check . && uv --directory services/ai run mypy",
+    "ai:gen": "uv --directory services/ai run python -m cop_ai.generate --seed 42 --out data/"
   }
 }

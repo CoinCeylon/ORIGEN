@@ -45,7 +45,8 @@ export async function issueCertificate(deps: Deps, issuerId: string, req: IssueC
     validFrom: req.validFrom, validUntil: req.validUntil, documentSha256: sha256Hex(bytes),
   };
   const payloadSha256 = certificatePayloadHash(payload);
-  const signature = await signHash(payloadSha256, issuer.ed25519Sk);
+  const signingKey = deps.keyStore.get(`ed25519.issuer.${issuerId}.private`);
+  const signature = await signHash(payloadSha256, signingKey);
 
   await deps.ports.documents.save(certId, bytes);
   const tx = await deps.ports.registry.publish({
@@ -73,7 +74,8 @@ export async function setCertificateStatus(
   const issuer = await deps.store.findIssuer(issuerId);
   if (!issuer) throw new DomainError('ISSUER_UNKNOWN', `Unknown issuer ${issuerId}`);
   const d = today();
-  const sig = await signHash(payloadHash({ cid: certId, st: status, d }), issuer.ed25519Sk);
+  const signingKey = deps.keyStore.get(`ed25519.issuer.${issuerId}.private`);
+  const sig = await signHash(payloadHash({ cid: certId, st: status, d }), signingKey);
   const tx = await deps.ports.registry.publish(
     { v: 1, t: 'cert.st', sim: true, cid: certId, iss: issuerId, st: status, d, sig: chunk64(sig) }, 'backend',
   );
