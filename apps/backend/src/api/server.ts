@@ -1,11 +1,13 @@
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import jwt from '@fastify/jwt';
+import multipart from '@fastify/multipart';
 import rateLimit from '@fastify/rate-limit';
 import { ZodError } from 'zod';
 import type { Config } from '../config';
 import type { Deps } from '../application/deps';
 import { DomainError } from '../domain/errors';
+import { startChainReader } from '../infrastructure/cardano/chain-reader';
 import { healthRoutes } from './routes/health';
 import { rulebookRoutes } from './routes/rulebooks';
 import { demoRoutes } from './routes/demo';
@@ -26,6 +28,8 @@ export async function buildServer(config: Config, deps: Deps, logStream?: NodeJS
 
   await app.register(cors, { origin: config.WEB_ORIGIN });
   await app.register(jwt, { secret: config.DEMO_JWT_SECRET });
+  // Certificate PDFs arrive as one multipart file part (POST /certificates).
+  await app.register(multipart, { limits: { fileSize: 5_000_000, files: 1, fields: 20 } });
   await app.register(rateLimit, { global: false });
 
   app.setErrorHandler((err, req, reply) => {
@@ -36,12 +40,22 @@ export async function buildServer(config: Config, deps: Deps, logStream?: NodeJS
       const status = ['NOT_FOUND', 'CARDANO_RECORD_MISSING'].includes(err.code) ? 404 : err.code === 'DUPLICATE' ? 409 : 422;
       return reply.code(status).send({ error: err.code, message: err.message });
     }
+    // Fastify / plugin client errors (bad JSON, wrong content type, file too large) keep their 4xx status.
+    const statusCode = (err as { statusCode?: number }).statusCode;
+    if (statusCode && statusCode >= 400 && statusCode < 500) {
+      return reply.code(statusCode).send({ error: 'VALIDATION', message: err instanceof Error ? err.message : 'Bad request' });
     if (err && typeof err === 'object' && 'statusCode' in err && (err as { statusCode?: number }).statusCode === 429) {
       return reply.code(429).send({ error: 'RATE_LIMITED', message: 'Too many requests' });
     }
     req.log.error(err);
     return reply.code(500).send({ error: 'INTERNAL', message: 'Something went wrong' });
   });
+
+  // Real Cardano: verification reads public.chain_records, which this reader keeps fresh.
+  if (deps.ports.registry.kind === 'real') {
+    const stopReader = startChainReader(deps.ports.registry, deps.store, app.log);
+    app.addHook('onClose', async () => stopReader());
+  }
 
   await app.register(healthRoutes, { ports: deps.ports });
   await app.register(rulebookRoutes);

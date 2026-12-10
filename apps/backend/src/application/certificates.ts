@@ -8,7 +8,7 @@ import {
 import { DomainError } from '../domain/errors';
 import type { CertificateRow } from './store';
 import type { Deps } from './deps';
-import { buildRegistrySnapshot } from './registry-snapshot';
+import { buildRegistrySnapshot, buildRegistrySnapshotFromCache } from './registry-snapshot';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -48,7 +48,7 @@ export async function issueCertificate(deps: Deps, issuerId: string, req: IssueC
   const signingKey = deps.keyStore.get(`ed25519.issuer.${issuerId}.private`);
   const signature = await signHash(payloadSha256, signingKey);
 
-  await deps.ports.documents.save(certId, bytes);
+  const documentPath = await deps.ports.documents.save(certId, bytes);
   const tx = await deps.ports.registry.publish({
     v: 1, t: 'cert.fp', sim: true, cid: certId, typ: req.type, iss: issuerId, holder: req.holderId,
     prod: req.product, scope: req.scope.kind === 'consignment' ? `consignment:${req.scope.batchId}` : 'exporter',
@@ -58,8 +58,8 @@ export async function issueCertificate(deps: Deps, issuerId: string, req: IssueC
   const row: CertificateRow = {
     certId, type: req.type, issuerId, holderId: req.holderId, product: req.product, scopeKind: req.scope.kind,
     scopeBatchId: req.scope.kind === 'consignment' ? req.scope.batchId : null, validFrom: req.validFrom,
-    validUntil: req.validUntil, documentSha256: payload.documentSha256, payloadSha256, signature,
-    status: 'active', cardanoTx: tx.txId,
+    validUntil: req.validUntil, documentPath, documentSha256: payload.documentSha256,
+    payloadSha256, signature, status: 'active', cardanoTx: tx.txId,
   };
   await deps.store.insertCertificate(row);
   return toCertificate(row);
@@ -77,7 +77,8 @@ export async function setCertificateStatus(
   const signingKey = deps.keyStore.get(`ed25519.issuer.${issuerId}.private`);
   const sig = await signHash(payloadHash({ cid: certId, st: status, d }), signingKey);
   const tx = await deps.ports.registry.publish(
-    { v: 1, t: 'cert.st', sim: true, cid: certId, iss: issuerId, st: status, d, sig: chunk64(sig) }, 'backend',
+    // Design §8.3: no issuer field; readers check the signature against the issuer of the cert.fp.
+    { v: 1, t: 'cert.st', sim: true, cid: certId, st: status, d, sig: chunk64(sig) }, 'backend',
   );
   await deps.store.updateCertificate(certId, { status });
   return { cardanoTx: tx.txId };
@@ -96,7 +97,11 @@ export async function verifyCertificates(deps: Deps, req: VerifyCertificatesRequ
     held.push({ payload: toPayload(c), signature: c.signature, actualDocumentSha256: file ? sha256Hex(file) : null });
   }
 
-  const snapshot = await buildRegistrySnapshot(deps.ports.registry);
+  // Real Cardano is read through the chain_records cache (kept fresh by the chain reader), never per request.
+  const snapshot = deps.ports.registry.kind === 'real'
+    ? await buildRegistrySnapshotFromCache(deps.store)
+    : await buildRegistrySnapshot(deps.ports.registry);
+
   return evaluateRequirements(rulebook, held, snapshot, {
     exporterId: req.exporterId, product: req.product, batchId: req.batchId, today: today(),
   });

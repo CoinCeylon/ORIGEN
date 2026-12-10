@@ -1,7 +1,7 @@
-import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import type {
-  BatchLink, BatchRow, CertificateRow, DeliveryRow, ExporterRow, IssuerRow, ProducerRow, SmsRow, Store, TotalRow,
+  BatchLink, BatchRow, CachedChainRecord, CertificateRow, DeliveryRow, ExporterRow, IssuerRow, ProducerRow, SmsRow, Store, TotalRow,
 } from '../../application/store';
 import * as s from './schema';
 import { decryptValue, encryptValue, type EncryptedValue } from '../keystore/crypto';
@@ -222,6 +222,32 @@ export class DrizzleStore implements Store {
   async batchCertificateIds(batchId: string) {
     const rows = await this.db.select().from(s.batchCertificates).where(eq(s.batchCertificates.batchId, batchId));
     return rows.map((r) => r.certId);
+  }
+
+  async replaceChainRecords(types: readonly string[], rows: CachedChainRecord[]) {
+    if (types.length === 0) return;
+    // One timestamp stamps every row of this sync; an older row was not on chain this time.
+    const syncedAt = new Date();
+    await this.db.transaction(async (tx) => {
+      for (const row of rows) {
+        await tx.insert(s.chainRecords).values({ ...row, fetchedAt: syncedAt }).onConflictDoUpdate({
+          target: [s.chainRecords.txHash, s.chainRecords.idx],
+          set: { type: row.type, payload: row.payload, signerOk: row.signerOk, sigOk: row.sigOk, blockTime: row.blockTime, fetchedAt: syncedAt },
+        });
+      }
+      await tx.delete(s.chainRecords)
+        .where(and(inArray(s.chainRecords.type, [...types]), lt(s.chainRecords.fetchedAt, syncedAt)));
+    });
+  }
+
+  async listChainRecords(types: readonly string[]) {
+    if (types.length === 0) return [];
+    return (await this.db.select({
+      txHash: s.chainRecords.txHash, idx: s.chainRecords.idx, type: s.chainRecords.type, payload: s.chainRecords.payload,
+      signerOk: s.chainRecords.signerOk, sigOk: s.chainRecords.sigOk, blockTime: s.chainRecords.blockTime,
+    }).from(s.chainRecords)
+      .where(inArray(s.chainRecords.type, [...types]))
+      .orderBy(asc(s.chainRecords.idx))) as CachedChainRecord[];
   }
 
   async insertSms(m: Omit<SmsRow, 'id' | 'createdAt'>) {

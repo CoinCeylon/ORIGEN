@@ -9,12 +9,15 @@ const PAGE_SIZE = 100;
 const RETRIES = 3;
 const CONFIRMATION_TIMEOUT_MS = 5 * 60_000;
 const CONFIRMATION_INTERVAL_MS = 10_000;
+/** How long one label listing is reused, so a chain-reader sync (one list() per type) lists the label once. */
+const LABEL_LIST_TTL_MS = 5_000;
 const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 type AddressInput = { address?: string };
-type RestTx = { tx_hash: string; json_metadata?: Record<string, unknown>; block_height?: number; tx_index?: number; block?: string };
 type LabelTx = { tx_hash: string; block_height?: number; tx_index?: number };
 type TxInputs = { inputs?: AddressInput[] };
+/** What list() needs from one transaction. Immutable once confirmed, so it is fetched once and kept. */
+type TxDetails = { metadata: Record<string, unknown> | undefined; inputs: string[]; blockTime: string | null };
 type WalletSet = { admin: MeshWallet; exporter: MeshWallet };
 
 export type CardanoAdapterOptions = {
@@ -65,6 +68,8 @@ export class CardanoAdapter implements PublicRegistryPort {
   private readonly fetchFn: typeof globalThis.fetch;
   private readonly sleep: (ms: number) => Promise<void>;
   private wallets?: Promise<WalletSet>;
+  private labelList?: { at: number; rows: Promise<LabelTx[]> };
+  private readonly txDetailsCache = new Map<string, Promise<TxDetails>>();
 
   constructor(private readonly options: CardanoAdapterOptions) {
     if (!options.apiKey) throw new Error('CARDANO_API_KEY is required');
@@ -214,71 +219,102 @@ export class CardanoAdapter implements PublicRegistryPort {
     throw new Error(`Cardano transaction ${txId} was submitted but not confirmed before timeout`);
   }
 
-  private async labelRows(): Promise<RestTx[]> {
+  /** Every tx carrying label 20261, in chain order. Reused for LABEL_LIST_TTL_MS. */
+  private labelTxs(): Promise<LabelTx[]> {
+    if (this.labelList && Date.now() - this.labelList.at < LABEL_LIST_TTL_MS) return this.labelList.rows;
+    const rows = this.fetchLabelTxs();
+    this.labelList = { at: Date.now(), rows };
+    rows.catch(() => { this.labelList = undefined; });
+    return rows;
+  }
+
+  private async fetchLabelTxs(): Promise<LabelTx[]> {
     const rows: LabelTx[] = [];
     let page = 1;
     while (true) {
       let current: LabelTx[];
       try {
         current = await this.requestJson<LabelTx[]>(`/metadata/txs/labels/${METADATA_LABEL}?page=${page}&count=${PAGE_SIZE}&order=asc`);
-      } catch {
-        current = await this.requestJson<LabelTx[]>(
-          `/tx_by_metalabel?_label=${METADATA_LABEL}&_limit=${PAGE_SIZE}&_offset=${(page - 1) * PAGE_SIZE}`, {}, 'koios',
-        );
+      } catch (err) {
+        // Blockfrost answers 404 for a label nobody has used yet: that is an empty registry, not an outage.
+        if (err instanceof Error && err.message.includes('HTTP 404')) {
+          current = [];
+        } else {
+          current = await this.requestJson<LabelTx[]>(
+            `/tx_by_metalabel?_label=${METADATA_LABEL}&_limit=${PAGE_SIZE}&_offset=${(page - 1) * PAGE_SIZE}`, {}, 'koios',
+          );
+        }
       }
       rows.push(...current);
       if (current.length < PAGE_SIZE) break;
       page++;
     }
-    const withMetadata: RestTx[] = [];
-    for (let i = 0; i < rows.length; i += 4) {
-      const page = rows.slice(i, i + 4);
-      withMetadata.push(...await Promise.all(page.map(async (row) => {
-        let metadata: Record<string, unknown> | undefined;
-        try {
-          const entries = await this.requestJson<Array<{ label: string | number; json_metadata: unknown }>>(`/txs/${row.tx_hash}/metadata`);
-          const entry = entries.find((candidate) => String(candidate.label) === String(METADATA_LABEL));
-          if (entry) metadata = { [String(METADATA_LABEL)]: entry.json_metadata };
-        } catch {
-          const entries = await this.requestJson<Array<{ tx_hash: string; metadata: Record<string, unknown> }>>('/tx_metadata', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ _tx_hashes: [row.tx_hash] }),
-          }, 'koios');
-          const entry = entries.find((candidate) => candidate.tx_hash === row.tx_hash);
-          if (entry) metadata = entry.metadata;
-        }
-        return { ...row, json_metadata: metadata };
-      })));
-      if (i + 4 < rows.length) await this.sleep(250);
-    }
-    return withMetadata;
+    // Providers may return a page newest-first despite order parameters. Use block/tx
+    // coordinates when present; otherwise preserve the provider's requested chain order.
+    rows.sort((a, b) => (a.block_height ?? 0) - (b.block_height ?? 0) || (a.tx_index ?? 0) - (b.tx_index ?? 0));
+    return rows;
   }
 
-  private async transactionInputs(txId: string): Promise<string[]> {
+  private txDetails(txId: string): Promise<TxDetails> {
+    let details = this.txDetailsCache.get(txId);
+    if (!details) {
+      details = this.fetchTxDetails(txId);
+      this.txDetailsCache.set(txId, details);
+      details.catch(() => this.txDetailsCache.delete(txId));
+    }
+    return details;
+  }
+
+  private async fetchTxDetails(txId: string): Promise<TxDetails> {
     try {
-      const response = await this.requestJson<TxInputs>(`/txs/${txId}/utxos`);
-      return (response.inputs ?? []).flatMap((input) => input.address ? [input.address] : []);
+      const [entries, utxos, tx] = await Promise.all([
+        this.requestJson<Array<{ label: string | number; json_metadata: unknown }>>(`/txs/${txId}/metadata`),
+        this.requestJson<TxInputs>(`/txs/${txId}/utxos`),
+        this.requestJson<{ block_time?: number }>(`/txs/${txId}`),
+      ]);
+      const entry = entries.find((candidate) => String(candidate.label) === String(METADATA_LABEL));
+      return {
+        metadata: entry ? { [String(METADATA_LABEL)]: entry.json_metadata } : undefined,
+        inputs: (utxos.inputs ?? []).flatMap((input) => input.address ? [input.address] : []),
+        blockTime: tx.block_time ? new Date(tx.block_time * 1000).toISOString() : null,
+      };
     } catch {
-      const response = await this.requestJson<Array<{ tx_hash: string; inputs?: AddressInput[] }>>('/tx_info', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ _tx_hashes: [txId] }),
-      }, 'koios');
-      return (response.find((tx) => tx.tx_hash === txId)?.inputs ?? []).flatMap((input) => input.address ? [input.address] : []);
+      const body = (extra: object = {}) => ({
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ _tx_hashes: [txId], ...extra }),
+      });
+      const [meta, info] = await Promise.all([
+        this.requestJson<Array<{ tx_hash: string; metadata: Record<string, unknown> }>>('/tx_metadata', body(), 'koios'),
+        this.requestJson<Array<{ tx_hash: string; tx_timestamp?: number; inputs?: AddressInput[] }>>('/tx_info', body({ _inputs: true }), 'koios'),
+      ]);
+      const tx = info.find((item) => item.tx_hash === txId);
+      return {
+        metadata: meta.find((item) => item.tx_hash === txId)?.metadata,
+        inputs: (tx?.inputs ?? []).flatMap((input) => input.address ? [input.address] : []),
+        blockTime: tx?.tx_timestamp ? new Date(tx.tx_timestamp * 1000).toISOString() : null,
+      };
     }
   }
 
   async list(t: string): Promise<ChainRecord[]> {
     const wallets = await this.walletSet();
     const [adminAddress, exporterAddress] = await Promise.all([wallets.admin.getChangeAddress(), wallets.exporter.getChangeAddress()]);
-    const rows = await this.labelRows();
-    // Providers may return a page newest-first despite order parameters. Use block/tx
-    // coordinates when present; otherwise preserve the provider's requested chain order.
-    rows.sort((a, b) => (a.block_height ?? 0) - (b.block_height ?? 0) || (a.tx_index ?? 0) - (b.tx_index ?? 0));
+    const rows = await this.labelTxs();
     const chain: ChainRecord[] = [];
-    for (const [seq, row] of rows.entries()) {
-      const raw = row.json_metadata?.[String(METADATA_LABEL)] ?? row.json_metadata;
-      const record = decodeRegistryRecord(raw);
-      if (!record || record.t !== t) continue;
-      const inputs = await this.transactionInputs(row.tx_hash);
-      chain.push({ txId: row.tx_hash, signer: detectSigner(inputs, adminAddress, exporterAddress), seq, record });
+    // Details for new transactions are fetched four at a time to stay under provider rate limits.
+    for (let i = 0; i < rows.length; i += 4) {
+      const page = rows.slice(i, i + 4);
+      const fresh = page.some((row) => !this.txDetailsCache.has(row.tx_hash));
+      const details = await Promise.all(page.map((row) => this.txDetails(row.tx_hash)));
+      for (const [j, d] of details.entries()) {
+        const raw = d.metadata?.[String(METADATA_LABEL)] ?? d.metadata;
+        const record = decodeRegistryRecord(raw);
+        if (!record || record.t !== t) continue;
+        chain.push({
+          txId: page[j]!.tx_hash, signer: detectSigner(d.inputs, adminAddress, exporterAddress),
+          seq: i + j, record, blockTime: d.blockTime,
+        });
+      }
+      if (fresh && i + 4 < rows.length) await this.sleep(250);
     }
     return chain;
   }

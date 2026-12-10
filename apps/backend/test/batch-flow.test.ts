@@ -61,10 +61,9 @@ beforeAll(async () => {
   const tr = await post('/deliveries/transfer', collector, { deliveryIds: Object.values(ids), exporterId: 'EXP-SIM-01' });
   expect(tr.json()).toEqual({ count: 5 });
 
-  const pdf = Buffer.from('%PDF-1.4 demo').toString('base64');
-  const base = { holderId: 'EXP-SIM-01', product: 'cinnamon', validFrom: '2026-01-01', validUntil: '2027-12-31', documentBase64: pdf };
-  certs.pcc = (await post('/certificates', edb, { ...base, type: 'pcc-mark', scope: { kind: 'exporter' } })).json().certId;
-  certs.slsi = (await post('/certificates', slsi, { ...base, type: 'slsi-inspection', scope: { kind: 'consignment', batchId: 'CC-2026-001' } })).json().certId;
+  const base = { holderId: 'EXP-SIM-01', product: 'cinnamon', validFrom: '2026-01-01', validUntil: '2027-12-31' };
+  certs.pcc = (await t.issueCertificate(edb, { ...base, type: 'pcc-mark', scope: { kind: 'exporter' } })).json().certId;
+  certs.slsi = (await t.issueCertificate(slsi, { ...base, type: 'slsi-inspection', scope: { kind: 'consignment', batchId: 'CC-2026-001' } })).json().certId;
 });
 
 describe('build, prove and publish a batch (13.5)', () => {

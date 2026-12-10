@@ -1,12 +1,30 @@
 import { sql } from 'drizzle-orm';
 import {
-  bigint, boolean, char, check, date, index, integer, jsonb, numeric, pgSchema, primaryKey, smallint, text, timestamp, uuid,
+  bigint, boolean, char, check, date, index, integer, jsonb, numeric, pgSchema, pgTable, primaryKey, smallint, text, timestamp, uuid,
 } from 'drizzle-orm/pg-core';
 
 /** One Postgres schema per simulated organisation (design §10.1). */
 export const issuer = pgSchema('issuer');
 export const collector = pgSchema('collector');
 export const ops = pgSchema('ops');
+
+/**
+ * Cache of public Cardano records (label 20261), filled by the chain reader in real mode.
+ * idx = the record's position in chain order. signer_ok / sig_ok = the trust checks of design §8.2.
+ */
+export const chainRecords = pgTable('chain_records', {
+  txHash: text('tx_hash').notNull(),
+  idx: integer('idx').notNull(),
+  type: text('type').notNull(),
+  payload: jsonb('payload').$type<import('../../application/ports').RegistryRecord>().notNull(),
+  signerOk: boolean('signer_ok').notNull(),
+  sigOk: boolean('sig_ok').notNull(),
+  blockTime: timestamp('block_time', { withTimezone: true }),
+  fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.txHash, t.idx] }),
+  index('chain_records_type_block_time_idx').on(t.type, t.blockTime),
+]);
 
 /** GI issuer's private register of producers + credential openings. */
 export const producers = issuer.table('producers', {
@@ -86,7 +104,7 @@ export const issuers = issuer.table('issuers', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
-/** Certificates issued by simulated issuers. The PDF lives in ./storage/<certId>.pdf. */
+/** Certificates issued by simulated issuers. The PDF lives at document_path (./storage/<certId>.pdf). */
 export const certificates = issuer.table('certificates', {
   certId: text('cert_id').primaryKey(),
   type: text('type', { enum: ['gi-mark-licence', 'pcc-mark', 'slsi-inspection'] }).notNull(),
@@ -97,6 +115,7 @@ export const certificates = issuer.table('certificates', {
   scopeBatchId: text('scope_batch_id'),
   validFrom: date('valid_from', { mode: 'string' }).notNull(),
   validUntil: date('valid_until', { mode: 'string' }).notNull(),
+  documentPath: text('document_path'),
   documentSha256: char('document_sha256', { length: 64 }).notNull(),
   payloadSha256: char('payload_sha256', { length: 64 }).notNull(),
   signature: char('signature', { length: 128 }).notNull(),

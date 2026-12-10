@@ -13,7 +13,9 @@ export class FileDocumentStore implements DocumentStorePort {
 
   async save(id: string, bytes: Uint8Array) {
     await mkdir(this.dir, { recursive: true });
-    await writeFile(this.file(id), bytes);
+    const file = this.file(id);
+    await writeFile(file, bytes);
+    return file;
   }
 
   async read(id: string) {

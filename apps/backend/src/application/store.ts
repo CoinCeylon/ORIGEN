@@ -27,8 +27,14 @@ export type IssuerRow = {
 export type CertificateRow = {
   certId: string; type: 'gi-mark-licence' | 'pcc-mark' | 'slsi-inspection'; issuerId: string;
   holderId: string; product: string; scopeKind: 'exporter' | 'consignment'; scopeBatchId: string | null;
-  validFrom: string; validUntil: string; documentSha256: string; payloadSha256: string;
+  validFrom: string; validUntil: string; documentPath: string | null; documentSha256: string; payloadSha256: string;
   signature: string; status: 'active' | 'revoked' | 'suspended'; cardanoTx: string | null;
+};
+
+/** A row of the public.chain_records cache: one Cardano record plus its trust checks. idx = chain order. */
+export type CachedChainRecord = {
+  txHash: string; idx: number; type: string; payload: import('./ports').RegistryRecord;
+  signerOk: boolean; sigOk: boolean; blockTime: Date | null;
 };
 
 export type ExporterRow = { id: string; ed25519Pk: string; cardanoTx: string | null };
@@ -91,6 +97,11 @@ export interface Store {
   /** A rejected or failed batch gives its deliveries back. */
   releaseDeliveries(batchId: string): Promise<void>;
   batchCertificateIds(batchId: string): Promise<string[]>;
+
+  /** Makes the cache for these record types equal to `rows`: upserts them and deletes the rest, atomically. */
+  replaceChainRecords(types: readonly string[], rows: CachedChainRecord[]): Promise<void>;
+  /** Cached rows of these record types, in chain order. */
+  listChainRecords(types: readonly string[]): Promise<CachedChainRecord[]>;
 
   insertSms(m: Omit<SmsRow, 'id' | 'createdAt'>): Promise<void>;
   listSms(phone: string): Promise<SmsRow[]>;

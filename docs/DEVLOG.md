@@ -2,6 +2,28 @@
 
 Newest entries at the top. One entry per notable change or decision: date, what changed, why.
 
+## 2026-12-10: Cardano live: per-chain switch, chain_records cache, PDF upload
+
+- `CARDANO_MODE` (mock | real, defaults to `CHAIN_MODE`) runs the real Preprod adapter while Midnight
+  stays mock ([ADR 0004](adr/0004-chain-mode-switches.md)).
+- `public.chain_records` caches label-20261 records with the §8.2 trust checks (`signer_ok`, `sig_ok`).
+  The chain reader re-syncs it every 20 s in real mode (a plain interval until N6 moves it to pg-boss).
+  It also removes rows that are no longer on chain. In real mode, certificate verification reads only
+  the cache, so a new certificate or a revocation shows up after the next sync.
+- `POST /certificates` takes multipart form data (fields plus a `file` PDF part, 5 MB max). The PDF path is
+  stored in `issuer.certificates.document_path`.
+- Fixed real-mode publishing. The mock registry accepts any record, but the Preprod adapter publishes only
+  whitelisted records. `iss.reg` was missing `kh` (the issuer's Compact key hash), so "Create demo issuers"
+  failed. `cert.st` carried an `iss` field the whitelist rejects, so revoking failed. `cert.st` now
+  follows §8.3 (cid, st, d, sig): readers check its signature against the issuer of the certificate's
+  `cert.fp`, so one issuer cannot change another issuer's certificate. A test now checks every published
+  issuer and certificate record against the whitelist.
+- The adapter now fetches each transaction's metadata, inputs and block time once and keeps them
+  (confirmed transactions never change). It reuses the label listing for 5 s, so one sync lists the label
+  once instead of four times.
+- Still open for real Cardano: `exp.reg` is not in the whitelist, and the `batch` record uses `wg`/`gi`
+  where §8.3 says `wkg`. Neither is used until batches run against real chains.
+
 ## 2026-12-09: N3 recordDelivery in contracts/origin
 
 - Added `recordDelivery` and the delivery helpers in `src/commitments.ts` (`deliveryCommit`,

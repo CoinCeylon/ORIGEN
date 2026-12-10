@@ -11,7 +11,7 @@ const { db } = await connectDb(config.DATABASE_URL, keyStore); // imports/encryp
 
 const app = await buildServer(config, {
   store: new DrizzleStore(db, keyStore.dataKey),
-  ports: buildPorts(config),
+  ports: await buildPorts(config, keyStore),
   keyStore,
   // In-process background jobs for now; pg-boss replaces this (design §9.3).
   schedule: (name, job) => {
