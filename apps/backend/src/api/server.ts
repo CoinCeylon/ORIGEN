@@ -40,12 +40,13 @@ export async function buildServer(config: Config, deps: Deps, logStream?: NodeJS
       const status = ['NOT_FOUND', 'CARDANO_RECORD_MISSING'].includes(err.code) ? 404 : err.code === 'DUPLICATE' ? 409 : 422;
       return reply.code(status).send({ error: err.code, message: err.message });
     }
+    const statusCode = (err as { statusCode?: number } | null)?.statusCode;
+    if (statusCode === 429) {
+      return reply.code(429).send({ error: 'RATE_LIMITED', message: 'Too many requests' });
+    }
     // Fastify / plugin client errors (bad JSON, wrong content type, file too large) keep their 4xx status.
-    const statusCode = (err as { statusCode?: number }).statusCode;
     if (statusCode && statusCode >= 400 && statusCode < 500) {
       return reply.code(statusCode).send({ error: 'VALIDATION', message: err instanceof Error ? err.message : 'Bad request' });
-    if (err && typeof err === 'object' && 'statusCode' in err && (err as { statusCode?: number }).statusCode === 429) {
-      return reply.code(429).send({ error: 'RATE_LIMITED', message: 'Too many requests' });
     }
     req.log.error(err);
     return reply.code(500).send({ error: 'INTERNAL', message: 'Something went wrong' });
