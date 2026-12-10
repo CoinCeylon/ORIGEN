@@ -16,13 +16,14 @@ export class ApiError extends Error {
 
 async function request<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
   const token = getSession()?.token;
+  const isForm = typeof FormData !== 'undefined' && init.body instanceof FormData;
   const res = await fetch(`${BASE}${path}`, {
     method: init.method ?? 'GET',
     headers: {
-      ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
+      ...(init.body === undefined || isForm ? {} : { 'content-type': 'application/json' }),
       ...(token ? { authorization: `Bearer ${token}` } : {}),
     },
-    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    body: init.body === undefined ? undefined : isForm ? (init.body as FormData) : JSON.stringify(init.body),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -82,8 +83,7 @@ export const api = {
   smsReply: (phone: string, body: string) => request('/sms/inbound', { method: 'POST', body: { phone, body } }),
 
   issuedCertificates: () => request<CertificateView[]>('/certificates'),
-  issueCertificate: (body: IssueCertificateRequest) => request<CertificateView>('/certificates', { method: 'POST', body }),
-  setCertificateStatus: (id: string, status: string) =>
+  issueCertificate: (body: FormData) => request<CertificateView>('/certificates', { method: 'POST', body }),  setCertificateStatus: (id: string, status: string) =>
     request(`/certificates/${encodeURIComponent(id)}/status`, { method: 'POST', body: { status } }),
 
   heldCertificates: () => request<CertificateView[]>('/exporter/certificates'),

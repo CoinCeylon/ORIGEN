@@ -221,10 +221,14 @@ export class CardanoAdapter implements PublicRegistryPort {
       let current: LabelTx[];
       try {
         current = await this.requestJson<LabelTx[]>(`/metadata/txs/labels/${METADATA_LABEL}?page=${page}&count=${PAGE_SIZE}&order=asc`);
-      } catch {
-        current = await this.requestJson<LabelTx[]>(
-          `/tx_by_metalabel?_label=${METADATA_LABEL}&_limit=${PAGE_SIZE}&_offset=${(page - 1) * PAGE_SIZE}`, {}, 'koios',
-        );
+      } catch (err) {
+        if (err instanceof Error && err.message.includes('HTTP 404')) {
+          current = [];
+        } else {
+          current = await this.requestJson<LabelTx[]>(
+            `/tx_by_metalabel?_label=${METADATA_LABEL}&_limit=${PAGE_SIZE}&_offset=${(page - 1) * PAGE_SIZE}`, {}, 'koios',
+          );
+        }
       }
       rows.push(...current);
       if (current.length < PAGE_SIZE) break;

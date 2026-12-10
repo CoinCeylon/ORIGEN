@@ -8,11 +8,10 @@ import {
 import { DomainError } from '../domain/errors';
 import type { CertificateRow } from './store';
 import type { Deps } from './deps';
-import { buildRegistrySnapshot } from './registry-snapshot';
+import { buildRegistrySnapshot, buildRegistrySnapshotFromCache } from './registry-snapshot';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
-/** Which issuer role may issue which certificate type. */
 const ROLE_FOR_TYPE = { 'gi-mark-licence': 'edb', 'pcc-mark': 'edb', 'slsi-inspection': 'slsi' } as const;
 const PREFIX = { 'gi-mark-licence': 'GIL', 'pcc-mark': 'PCC', 'slsi-inspection': 'SLSI' } as const;
 
@@ -26,7 +25,6 @@ export const toCertificate = (c: CertificateRow): Certificate & { status: string
   ...toPayload(c), payloadSha256: c.payloadSha256, signature: c.signature, status: c.status, cardanoTx: c.cardanoTx,
 } as Certificate & { status: string; cardanoTx: string | null });
 
-/** Flow 13.4: an issuer uploads a PDF; we fingerprint, sign and publish cert.fp on Cardano. */
 export async function issueCertificate(deps: Deps, issuerId: string, req: IssueCertificateRequest) {
   const issuer = await deps.store.findIssuer(issuerId);
   if (!issuer) throw new DomainError('ISSUER_UNKNOWN', `Unknown issuer ${issuerId}`);
@@ -58,14 +56,13 @@ export async function issueCertificate(deps: Deps, issuerId: string, req: IssueC
   const row: CertificateRow = {
     certId, type: req.type, issuerId, holderId: req.holderId, product: req.product, scopeKind: req.scope.kind,
     scopeBatchId: req.scope.kind === 'consignment' ? req.scope.batchId : null, validFrom: req.validFrom,
-    validUntil: req.validUntil, documentSha256: payload.documentSha256, payloadSha256, signature,
-    status: 'active', cardanoTx: tx.txId,
+    validUntil: req.validUntil, documentPath: `${certId}.pdf`, documentSha256: payload.documentSha256,
+    payloadSha256, signature, status: 'active', cardanoTx: tx.txId,
   };
   await deps.store.insertCertificate(row);
   return toCertificate(row);
 }
 
-/** Issuer revokes / suspends / reactivates its own certificate (cert.st, signed by the issuer). */
 export async function setCertificateStatus(
   deps: Deps, issuerId: string, certId: string, status: 'active' | 'revoked' | 'suspended',
 ) {
@@ -83,7 +80,6 @@ export async function setCertificateStatus(
   return { cardanoTx: tx.txId };
 }
 
-/** Run the rule engine for a set of certificates against one exporter / product / batch. */
 export async function verifyCertificates(deps: Deps, req: VerifyCertificatesRequest): Promise<CheckResult[]> {
   const rulebook = RULEBOOKS[req.product];
   if (!rulebook) throw new DomainError('NOT_FOUND', `No rulebook for ${req.product}`);
@@ -91,12 +87,15 @@ export async function verifyCertificates(deps: Deps, req: VerifyCertificatesRequ
   const held: HeldCertificate[] = [];
   for (const id of req.certIds) {
     const c = await deps.store.findCertificate(id);
-    if (!c) continue; // unknown IDs count as not attached -> CERT_MISSING if required
+    if (!c) continue;
     const file = await deps.ports.documents.read(id);
     held.push({ payload: toPayload(c), signature: c.signature, actualDocumentSha256: file ? sha256Hex(file) : null });
   }
 
-  const snapshot = await buildRegistrySnapshot(deps.ports.registry);
+  const snapshot = deps.ports.registry.kind === 'real'
+    ? await buildRegistrySnapshotFromCache(deps.store.db)
+    : await buildRegistrySnapshot(deps.ports.registry);
+
   return evaluateRequirements(rulebook, held, snapshot, {
     exporterId: req.exporterId, product: req.product, batchId: req.batchId, today: today(),
   });

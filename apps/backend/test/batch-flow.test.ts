@@ -1,10 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestApp } from './helpers';
 
-/**
- * Flows 13.5 + 13.6 and attacks A2–A5, A15, A16 on mock chains.
- * Growers: Nimal (Galle, 2 ac, smallholder), Saman (Matara, 8 ac), Kamal (Kalutara, 3 ac).
- */
 const t = await createTestApp();
 afterAll(t.close);
 
@@ -15,6 +11,28 @@ const certs: Record<string, string> = {};
 
 const post = (url: string, headers: H, payload: Record<string, unknown>) =>
   t.app.inject({ method: 'POST', url, headers, payload });
+
+function buildMultipart(fields: Record<string, string>, file?: { name: string; content: string }) {
+  const boundary = '----CopTestBoundary7MA4YWxkTrZu0gW';
+  const chunks: string[] = [];
+
+  for (const [key, value] of Object.entries(fields)) {
+    chunks.push(
+      `--${boundary}\r\nContent-Disposition: form-data; name="${key}"\r\n\r\n${value}\r\n`,
+    );
+  }
+  if (file) {
+    chunks.push(
+      `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${file.name}"\r\nContent-Type: application/pdf\r\n\r\n${file.content}\r\n`,
+    );
+  }
+  chunks.push(`--${boundary}--\r\n`);
+
+  return {
+    payload: Buffer.from(chunks.join(''), 'utf8'),
+    headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+  };
+}
 
 async function delivered(code: string, phone: string, kg: number) {
   const res = await post('/deliveries', collector, { producerCode: code, grams: kg * 1000, date: '2026-12-01' });
@@ -61,10 +79,12 @@ beforeAll(async () => {
   const tr = await post('/deliveries/transfer', collector, { deliveryIds: Object.values(ids), exporterId: 'EXP-SIM-01' });
   expect(tr.json()).toEqual({ count: 5 });
 
-  const pdf = Buffer.from('%PDF-1.4 demo').toString('base64');
-  const base = { holderId: 'EXP-SIM-01', product: 'cinnamon', validFrom: '2026-01-01', validUntil: '2027-12-31', documentBase64: pdf };
-  certs.pcc = (await post('/certificates', edb, { ...base, type: 'pcc-mark', scope: { kind: 'exporter' } })).json().certId;
-  certs.slsi = (await post('/certificates', slsi, { ...base, type: 'slsi-inspection', scope: { kind: 'consignment', batchId: 'CC-2026-001' } })).json().certId;
+  const baseFields = { holderId: 'EXP-SIM-01', product: 'cinnamon', validFrom: '2026-01-01', validUntil: '2027-12-31' };
+  const pccReq = buildMultipart({ ...baseFields, type: 'pcc-mark', scope: JSON.stringify({ kind: 'exporter' }) }, { name: 'pcc.pdf', content: '%PDF-1.4 demo' });
+  certs.pcc = (await t.app.inject({ method: 'POST', url: '/certificates', headers: { ...edb, ...pccReq.headers }, payload: pccReq.payload })).json().certId;
+
+  const slsiReq = buildMultipart({ ...baseFields, type: 'slsi-inspection', scope: JSON.stringify({ kind: 'consignment', batchId: 'CC-2026-001' }) }, { name: 'slsi.pdf', content: '%PDF-1.4 demo' });
+  certs.slsi = (await t.app.inject({ method: 'POST', url: '/certificates', headers: { ...slsi, ...slsiReq.headers }, payload: slsiReq.payload })).json().certId;
 });
 
 describe('build, prove and publish a batch (13.5)', () => {
@@ -120,7 +140,6 @@ describe('buyer verification (13.6)', () => {
     });
     expect(v.checks.map((c: { reasonCode: string }) => c.reasonCode))
       .toEqual(['BATCH_OK', 'ORIGIN_OK', 'ORIGIN_OK', 'CERT_OK', 'CERT_OK']);
-    // A17 (spot check): no producer codes, phones or per-delivery weights leak.
     expect(JSON.stringify(v)).not.toMatch(/GL-1|MT-1|\+9477|300000|400000/);
   });
 

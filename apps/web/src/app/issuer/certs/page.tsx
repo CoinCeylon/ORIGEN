@@ -49,16 +49,18 @@ export default function CertIssuerPage() {
   });
 
   const issue = useMutation({
-    mutationFn: async (f: CertForm) => api.issueCertificate(IssueCertificateRequest.parse({
-      type: isSlsi ? 'slsi-inspection' : 'pcc-mark', holderId: f.holderId.trim(), product: 'cinnamon',
-      scope: isSlsi ? { kind: 'consignment', batchId: f.batchId } : { kind: 'exporter' },
-      validFrom: f.validFrom, validUntil: f.validUntil,
-      documentBase64: file ? await toBase64(file) : btoa(`%PDF-1.4 demo certificate ${Date.now()}`),
-    })),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['certs'] }),
-  });
-  const status = useMutation({
-    mutationFn: ({ id, st }: { id: string; st: string }) => api.setCertificateStatus(id, st),
+    mutationFn: async (f: CertForm) => {
+      const form = new FormData();
+      form.append('type', isSlsi ? 'slsi-inspection' : 'pcc-mark');
+      form.append('holderId', f.holderId.trim());
+      form.append('product', 'cinnamon');
+      form.append('scope', JSON.stringify(isSlsi ? { kind: 'consignment', batchId: f.batchId } : { kind: 'exporter' }));
+      form.append('validFrom', f.validFrom);
+      form.append('validUntil', f.validUntil);
+      const pdfBlob = file ?? new Blob([`%PDF-1.4 demo certificate ${Date.now()}`], { type: 'application/pdf' });
+      form.append('file', pdfBlob, file?.name ?? 'certificate.pdf');
+      return api.issueCertificate(form);
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['certs'] }),
   });
 

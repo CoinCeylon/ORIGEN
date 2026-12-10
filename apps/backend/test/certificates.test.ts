@@ -1,21 +1,50 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestApp } from './helpers';
 
-/**
- * Flow 13.4 + rule engine attack cases A7–A14 (design §15.3) through the API, on mock Cardano.
- * Exporter EXP-SIM-01 ships batch CC-2026-001 of cinnamon.
- */
 const t = await createTestApp();
 afterAll(t.close);
 
-const pdf = (text: string) => Buffer.from(`%PDF-1.4 ${text}`).toString('base64');
 let admin: Record<string, string>, edb: Record<string, string>, slsi: Record<string, string>, exporter: Record<string, string>;
 
+function buildMultipart(fields: Record<string, string>, file?: { name: string; content: string }) {
+  const boundary = '----CopTestBoundary7MA4YWxkTrZu0gW';
+  const chunks: string[] = [];
+
+  for (const [key, value] of Object.entries(fields)) {
+    chunks.push(
+      `--${boundary}\r\nContent-Disposition: form-data; name="${key}"\r\n\r\n${value}\r\n`,
+    );
+  }
+  if (file) {
+    chunks.push(
+      `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${file.name}"\r\nContent-Type: application/pdf\r\n\r\n${file.content}\r\n`,
+    );
+  }
+  chunks.push(`--${boundary}--\r\n`);
+
+  return {
+    payload: Buffer.from(chunks.join(''), 'utf8'),
+    headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+  };
+}
+
 const issue = async (headers: Record<string, string>, body: Record<string, unknown>) => {
-  const res = await t.app.inject({ method: 'POST', url: '/certificates', headers, payload: {
-    holderId: 'EXP-SIM-01', product: 'cinnamon', validFrom: '2026-01-01', validUntil: '2027-12-31',
-    documentBase64: pdf(JSON.stringify(body)), ...body,
-  } });
+  const { scope, ...rest } = body;
+  const fields: Record<string, string> = {
+    holderId: 'EXP-SIM-01',
+    product: 'cinnamon',
+    validFrom: '2026-01-01',
+    validUntil: '2027-12-31',
+    ...Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, String(v)])),
+    ...(scope ? { scope: JSON.stringify(scope) } : {}),
+  };
+  const mp = buildMultipart(fields, { name: 'cert.pdf', content: `%PDF-1.4 ${JSON.stringify(body)}` });
+  const res = await t.app.inject({
+    method: 'POST',
+    url: '/certificates',
+    headers: { ...headers, ...mp.headers },
+    payload: mp.payload,
+  });
   expect(res.statusCode).toBe(201);
   return res.json().certId as string;
 };
@@ -53,9 +82,20 @@ describe('issue certificates (13.4)', () => {
   });
 
   it('an SLSI issuer cannot issue a PCC mark', async () => {
-    const res = await t.app.inject({ method: 'POST', url: '/certificates', headers: slsi, payload: {
-      type: 'pcc-mark', holderId: 'EXP-SIM-01', product: 'cinnamon', scope: { kind: 'exporter' },
-      validFrom: '2026-01-01', validUntil: '2027-12-31', documentBase64: pdf('x') } });
+    const mp = buildMultipart({
+      type: 'pcc-mark',
+      holderId: 'EXP-SIM-01',
+      product: 'cinnamon',
+      scope: JSON.stringify({ kind: 'exporter' }),
+      validFrom: '2026-01-01',
+      validUntil: '2027-12-31',
+    }, { name: 'x.pdf', content: '%PDF-1.4 x' });
+    const res = await t.app.inject({
+      method: 'POST',
+      url: '/certificates',
+      headers: { ...slsi, ...mp.headers },
+      payload: mp.payload,
+    });
     expect(res.statusCode).toBe(422);
   });
 });
