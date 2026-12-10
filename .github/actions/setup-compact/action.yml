@@ -22,6 +22,8 @@ runs:
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
+        # `compact update` calls the GitHub API itself and reads GITHUB_TOKEN; unauthenticated runners hit the rate limit.
+        GITHUB_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
         asset=compact-x86_64-unknown-linux-musl.tar.xz
