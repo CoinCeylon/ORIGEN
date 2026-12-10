@@ -2,6 +2,79 @@
 
 Newest entries at the top. One entry per notable change or decision: date, what changed, why.
 
+## 2026-12-10: Cardano live: per-chain switch, chain_records cache, PDF upload
+
+- `CARDANO_MODE` (mock | real, defaults to `CHAIN_MODE`) runs the real Preprod adapter while Midnight
+  stays mock ([ADR 0004](adr/0004-chain-mode-switches.md)).
+- `public.chain_records` caches label-20261 records with the §8.2 trust checks (`signer_ok`, `sig_ok`).
+  The chain reader re-syncs it every 20 s in real mode (a plain interval until N6 moves it to pg-boss).
+  It also removes rows that are no longer on chain. In real mode, certificate verification reads only
+  the cache, so a new certificate or a revocation shows up after the next sync.
+- `POST /certificates` takes multipart form data (fields plus a `file` PDF part, 5 MB max). The PDF path is
+  stored in `issuer.certificates.document_path`.
+- Fixed real-mode publishing. The mock registry accepts any record, but the Preprod adapter publishes only
+  whitelisted records. `iss.reg` was missing `kh` (the issuer's Compact key hash), so "Create demo issuers"
+  failed. `cert.st` carried an `iss` field the whitelist rejects, so revoking failed. `cert.st` now
+  follows §8.3 (cid, st, d, sig): readers check its signature against the issuer of the certificate's
+  `cert.fp`, so one issuer cannot change another issuer's certificate. A test now checks every published
+  issuer and certificate record against the whitelist.
+- The adapter now fetches each transaction's metadata, inputs and block time once and keeps them
+  (confirmed transactions never change). It reuses the label listing for 5 s, so one sync lists the label
+  once instead of four times.
+- Still open for real Cardano: `exp.reg` is not in the whitelist, and the `batch` record uses `wg`/`gi`
+  where §8.3 says `wkg`. Neither is used until batches run against real chains.
+
+## 2026-12-09: N3 recordDelivery in contracts/origin
+
+- Added `recordDelivery` and the delivery helpers in `src/commitments.ts` (`deliveryCommit`,
+  `nullifier`, `dayNumber`, credential/delivery Merkle paths). Decisions are in
+  [ADR 0003](adr/0003-record-delivery.md). The backend now uses `@cop/origin/commitments` for
+  every §6.2 value instead of the SHA-256 placeholders.
+- Full compile (Compact 0.37.0): 7 circuits in 14.8 s. 68 simulator tests in about 1.8 s.
+- **recordDelivery proving time on the local network: 23.0 s and 16.3 s (two runs), under the
+  30 s target.** End to end, with balancing, submission and finality: 42.7 s and 36.1 s. Measured
+  on an Apple M1 with 8 GB, proof server 9.0.2 in Docker, with
+  `pnpm --filter @cop/origin measure:record`. That script issues one synthetic 400 kg credential,
+  records one 150 kg delivery, then checks the leaf and the new total on chain. Proving time is
+  the `proveTx` call alone. The first run started with a cold proof server for this circuit.
+- `issueCredential` in the same run: proving 8.9 s, end to end 30.1 s.
+- Local deploy now runs 4 proofs: deploy 20.5 s, setYear 23.9 s, registerIssuer 18.7 s,
+  registerCollector 22.8 s. Redeployed, so the contract address in `deployments/undeployed.json`
+  changed.
+- Decision 1 fallback (drop hidden totals) is not needed: hidden totals pass in the simulator and
+  on chain.
+
+## 2026-12-08: N2 credentials in contracts/origin
+
+- Added `issueCredential` and `revokeCredential`, plus `src/commitments.ts` (the off-chain mirror of
+  the §6.2 hashes). Decisions are in [ADR 0002](adr/0002-credentials.md).
+- Full compile (`pnpm --filter @cop/origin compile`, Compact 0.37.0): 6 circuits in 11.8 s (was
+  4 circuits in 5.9 s). Fast compile without keys: under 1 s. 45 simulator tests in about 1.4 s.
+- Local deploy now runs 3 proofs: deploy 21.4 s, setYear 24.1 s, registerIssuer 22.8 s.
+
+## 2026-12-08: Task 1 done: local Midnight network + Hello World
+
+- `pnpm chain:up` starts node 2.1.101, indexer 4.4.101 and proof server 9.0.2 (compose profile `midnight`,
+  ports 9944 / 8088 / 6300) and all three report healthy. `chain:down` now removes only those three
+  containers, so Postgres keeps running.
+- Hello World passes on the local network: `pnpm chain:hello` compiles the official hello-world contract
+  with Compact 0.37.0, waits for the genesis wallet's DUST, deploys it and stores "Hello World!"
+  (2/2 tests, about 2 minutes). Code in `contracts/hello-world`, adapted from
+  midnightntwrk/example-hello-world branch `chore/bump-midnight-js-6` (Apache-2.0), the only official
+  source that matches all our pins. It is not part of `pnpm test` (needs the compiler and a running chain).
+- Found: Midnight.js 6.0.0, testkit-js 6.0.0 and Wallet SDK 2.0.1 are published under `@midnightntwrk/*`;
+  `@midnight-ntwrk/*` stops at 5.0.1. Compiled contracts still import `@midnight-ntwrk/compact-runtime`
+  0.22.0, which must be a direct dependency under pnpm. Recorded in VERSIONS.md.
+- The official `midnight-local-dev/standalone.yml` still ships pre-ledger-9 images (node 1.0.0,
+  indexer 4.3.3, proof server 8.1.0); we kept the support-matrix pins and its structure. Indexer 4.4.x
+  uses SQLite, so the old storage / pub-sub passwords are gone; `APP__INFRA__SECRET` comes from
+  `MIDNIGHT_INDEXER_SECRET` with a public local-only default.
+- Docker Desktop gotcha: if a container fails with "unable to find user root: no matching entries in
+  passwd file", Docker's image store has an empty, broken unpack of that image. Removing and pulling it
+  again does not help; switch off "Use containerd for pulling and storing images" or purge Docker data.
+- Compact devtools installed at the pinned 0.5.1 (`compact self update` only goes to latest; use the
+  0.5.1 release from github.com/midnightntwrk/compact).
+
 ## 2026-12-08: Midnight versions pinned (ledger 9)
 
 - Filled the Midnight rows in [VERSIONS.md](VERSIONS.md) from the official support matrix

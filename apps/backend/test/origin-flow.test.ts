@@ -1,5 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestApp } from './helpers';
+import { payloadHash, unchunk, verifyHash } from '@cop/crypto';
+import * as cm from '@cop/origin/commitments';
+import { fromHex, revocationCode, toHex } from '@cop/origin/commitments';
 
 /**
  * Flows 13.2 + 13.3 end to end on mock chains:
@@ -72,6 +75,28 @@ describe('record and confirm a delivery (13.3)', () => {
     expect(t.origin.deliveries).toHaveLength(1);
   });
 
+  it('stores exactly the commitments the contract recomputes (§6.2, ADR 0003)', async () => {
+    const p = (await t.store.findProducer(NIMAL.producerCode))!;
+    const [d] = await t.store.listDeliveries('COL-SOUTH-01');
+    const total = (await t.store.getTotal(NIMAL.producerCode))!;
+    const pk = fromHex(p.producerKey);
+    const fields: cm.CredentialFields = {
+      producerCode: cm.encodeProducerCode(NIMAL.producerCode), product: cm.PRODUCT_CODE.cinnamon,
+      districtId: 0n, capacityG: 400_000n, giEligible: true, smallholder: true, periodYear: BigInt(p.periodYear),
+      issuerKeyHash: cm.issuerKeyHash(fromHex(t.keyStore.get('compact.issuer.gi'))),
+      growerPk: cm.growerPk(fromHex(t.keyStore.get(`compact.grower.${NIMAL.producerCode}`))),
+    };
+    expect(p.credCommit).toBe(toHex(cm.credCommit(fields, fromHex(p.credSalt))));
+    expect(p.producerKey).toBe(toHex(cm.producerKey(fields.producerCode, fields.periodYear)));
+    expect(d!.deliveryCommit).toBe(toHex(cm.deliveryCommit({
+      deliverySecret: fromHex(d!.deliverySecret!), producerKey: pk, credCommit: fromHex(p.credCommit),
+      grams: 150_000n, dayNumber: cm.dayNumber('2026-12-03'),
+      collectorKeyHash: cm.collectorKeyHash(fromHex(t.keyStore.get('compact.collector'))),
+    })));
+    expect(total.totalG).toBe(150_000);
+    expect(total.totalCommit).toBe(toHex(cm.totalCommit(pk, 150_000n, fromHex(total.totalSalt))));
+  });
+
   it('grower replies "2" -> rejected, nothing goes on-chain', async () => {
     await deliver(50);
     expect((await sms('2')).json().status).toBe('rejected');
@@ -90,5 +115,20 @@ describe('record and confirm a delivery (13.3)', () => {
     const res = await t.app.inject({ method: 'POST', url: '/deliveries', headers: collector,
       payload: { producerCode: 'NOPE', grams: 1000, date: '2026-12-03' } });
     expect(res.statusCode).toBe(404);
+  });
+
+  it('publishes a cred.rev signed by the GI issuer key', async () => {
+    const producer = await t.store.findProducer(NIMAL.producerCode);
+    expect(producer).not.toBeNull();
+    const response = await t.app.inject({ method: 'POST', url: `/credentials/${NIMAL.producerCode}/revoke`, headers: issuer, payload: {} });
+    expect(response.statusCode).toBe(200);
+    const published = t.registry.records.findLast((entry) => entry.record.t === 'cred.rev')!;
+    const record = published.record;
+    const rc = toHex(revocationCode(fromHex(producer!.credCommit)));
+    expect(record.rc).toBe(rc);
+    expect(await verifyHash(
+      unchunk(record.sig as string[]), payloadHash({ rc, iss: record.iss, d: record.d }),
+      t.keyStore.get('ed25519.issuer.gi.public'),
+    )).toBe(true);
   });
 });

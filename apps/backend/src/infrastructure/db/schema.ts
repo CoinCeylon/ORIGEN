@@ -1,12 +1,30 @@
 import { sql } from 'drizzle-orm';
 import {
-  bigint, boolean, char, check, date, index, integer, jsonb, numeric, pgSchema, primaryKey, smallint, text, timestamp, uuid,
+  bigint, boolean, char, check, date, index, integer, jsonb, numeric, pgSchema, pgTable, primaryKey, smallint, text, timestamp, uuid,
 } from 'drizzle-orm/pg-core';
 
 /** One Postgres schema per simulated organisation (design §10.1). */
 export const issuer = pgSchema('issuer');
 export const collector = pgSchema('collector');
 export const ops = pgSchema('ops');
+
+/**
+ * Cache of public Cardano records (label 20261), filled by the chain reader in real mode.
+ * idx = the record's position in chain order. signer_ok / sig_ok = the trust checks of design §8.2.
+ */
+export const chainRecords = pgTable('chain_records', {
+  txHash: text('tx_hash').notNull(),
+  idx: integer('idx').notNull(),
+  type: text('type').notNull(),
+  payload: jsonb('payload').$type<import('../../application/ports').RegistryRecord>().notNull(),
+  signerOk: boolean('signer_ok').notNull(),
+  sigOk: boolean('sig_ok').notNull(),
+  blockTime: timestamp('block_time', { withTimezone: true }),
+  fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ columns: [t.txHash, t.idx] }),
+  index('chain_records_type_block_time_idx').on(t.type, t.blockTime),
+]);
 
 /** GI issuer's private register of producers + credential openings. */
 export const producers = issuer.table('producers', {
@@ -21,9 +39,8 @@ export const producers = issuer.table('producers', {
   periodYear: smallint('period_year').notNull(),
   growerPhone: text('grower_phone').notNull(),
   growerPk: char('grower_pk', { length: 64 }).notNull(),
-  // TODO(M2): move to the encrypted key store; plaintext only while in mock mode.
-  growerSecret: char('grower_secret', { length: 64 }).notNull(),
-  credSalt: char('cred_salt', { length: 64 }).notNull(),
+  // AES-GCM envelope written by DrizzleStore; never persisted as plaintext.
+  credSalt: text('cred_salt').notNull(),
   credCommit: char('cred_commit', { length: 64 }).notNull().unique(),
   producerKey: char('producer_key', { length: 64 }).notNull().unique(),
   leafIndex: integer('leaf_index'),
@@ -43,8 +60,7 @@ export const deliveries = collector.table('deliveries', {
   grams: bigint('grams', { mode: 'number' }).notNull(),
   deliveryDate: date('delivery_date', { mode: 'string' }).notNull(),
   status: text('status', { enum: ['pending', 'confirmed', 'rejected', 'recorded', 'transferred'] }).notNull(),
-  // TODO(M2): encrypt at application level (AES-GCM) before storing.
-  deliverySecret: char('delivery_secret', { length: 64 }),
+  deliverySecret: text('delivery_secret'),
   deliveryCommit: char('delivery_commit', { length: 64 }).unique(),
   leafIndex: integer('leaf_index'),
   midnightTx: text('midnight_tx'),
@@ -60,7 +76,7 @@ export const deliveries = collector.table('deliveries', {
 export const producerTotals = collector.table('producer_totals', {
   producerCode: text('producer_code').primaryKey().references(() => producers.producerCode),
   totalG: bigint('total_g', { mode: 'number' }).notNull(),
-  totalSalt: char('total_salt', { length: 64 }).notNull(),
+  totalSalt: text('total_salt').notNull(),
   totalCommit: char('total_commit', { length: 64 }).notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
@@ -83,13 +99,12 @@ export const issuers = issuer.table('issuers', {
   name: text('name').notNull(),
   ed25519Pk: char('ed25519_pk', { length: 64 }).notNull(),
   // TODO(M2): move to the encrypted key store (design §6.1); never in the DB in real mode.
-  ed25519Sk: char('ed25519_sk', { length: 64 }).notNull(),
   status: text('status', { enum: ['active', 'suspended'] }).notNull().default('active'),
   cardanoTx: text('cardano_tx'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
-/** Certificates issued by simulated issuers. The PDF lives in ./storage/<certId>.pdf. */
+/** Certificates issued by simulated issuers. The PDF lives at document_path (./storage/<certId>.pdf). */
 export const certificates = issuer.table('certificates', {
   certId: text('cert_id').primaryKey(),
   type: text('type', { enum: ['gi-mark-licence', 'pcc-mark', 'slsi-inspection'] }).notNull(),
@@ -100,6 +115,7 @@ export const certificates = issuer.table('certificates', {
   scopeBatchId: text('scope_batch_id'),
   validFrom: date('valid_from', { mode: 'string' }).notNull(),
   validUntil: date('valid_until', { mode: 'string' }).notNull(),
+  documentPath: text('document_path'),
   documentSha256: char('document_sha256', { length: 64 }).notNull(),
   payloadSha256: char('payload_sha256', { length: 64 }).notNull(),
   signature: char('signature', { length: 128 }).notNull(),
@@ -115,7 +131,6 @@ export const exporters = exporter.table('exporters', {
   id: text('id').primaryKey(),
   ed25519Pk: char('ed25519_pk', { length: 64 }).notNull(),
   // TODO(M2): move to the encrypted key store.
-  ed25519Sk: char('ed25519_sk', { length: 64 }).notNull(),
   cardanoTx: text('cardano_tx'),
 });
 

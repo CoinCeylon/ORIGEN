@@ -1,0 +1,6 @@
+# compiler output (pnpm compile)
+/managed
+# wallet / private state created by the test
+/midnight-level-db
+# wallet logs written by testkit
+/logs

@@ -520,9 +520,11 @@ Team document · simulated issuers and synthetic data only                      
  MIDNIGHT_CONTRACT_ADDRESS=        # filled by deploy script
  PRIVATE_STATE_DIR=./.midnight-state
  CARDANO_NETWORK=preprod
- BLOCKFROST_PROJECT_ID=preprod...
- CARDANO_ADMIN_MNEMONIC_FILE=./secrets/admin.mnemonic       # never commit
- CARDANO_EXPORTER_MNEMONIC_FILE=./secrets/exporter.mnemonic
+ CARDANO_API_URL=https://cardano-preprod.blockfrost-m1.dmtr.host
+ CARDANO_API_KEY=...                 # Demeter key; never commit
+ KOIOS_API_KEY=                      # optional fallback key
+ CARDANO_ADMIN_MNEMONIC_FILE=./secrets/admin.mnemonic       # imported by keys:init; never commit
+ CARDANO_EXPORTER_MNEMONIC_FILE=./secrets/exporter.mnemonic # imported by keys:init; never commit
  METADATA_LABEL=20261
  KEYSTORE_FILE=./secrets/keystore.json.enc
  KEYSTORE_PASSPHRASE=...
@@ -533,7 +535,7 @@ Team document · simulated issuers and synthetic data only                      
 
 
  4.4 Branching, commits and reviews
-  • main is always runnable. Work on short-lived branches: m1/record-delivery, m5/buyer-portal.
+  • main is always runnable. Work on short-lived branches: feat/record-delivery, feat/buyer-portal.
   • Fewer, meaningful commits: squash-merge each PR into one commit with a clear message
       (feat(contract): recordDelivery with hidden capacity total). Conventional Commit
       prefixes: feat, fix, test, refactor, docs, chore.
@@ -745,8 +747,10 @@ Team document · simulated issuers and synthetic data only                      
 
 
  Demo key store: one AES-256-GCM encrypted JSON file, decrypted at backend start with a passphrase
- from env. Keys never go to the database, logs, browser or AI service. A script pnpm keys:init
- generates all demo keys.
+ from env. Long-lived keys and Cardano mnemonics stay in this store and never go to the database,
+ logs, browser or AI service. `pnpm keys:init` generates demo keys and imports the already-funded
+ admin and exporter mnemonic files; it refuses to overwrite an existing key store. Per-record
+ openings stored in the database use application-level AES-GCM encryption.
 
 
  6.2 Hashes, commitments and nullifiers
@@ -1013,8 +1017,8 @@ Team document · simulated issuers and synthetic data only                      
  8.1 Network, wallets and provider
   • Network: Preprod. Two wallets: admin (registry records) and exporter (batch certificates). Fund
     both from the faucet on Day 1 and keep ≥ 200 test ADA each.
-  • Provider: Blockfrost Preprod (project ID in env); Koios as fallback. Library: Mesh SDK
-    (MeshTxBuilder, BlockfrostProvider, MeshWallet from mnemonic file).
+  • Provider: Blockfrost-compatible Demeter Preprod endpoint (API key in env); Koios as fallback.
+    Library: Mesh SDK (MeshTxBuilder, BlockfrostProvider, MeshWallet from decrypted key store).
   • Metadata label: 20261 (team-chosen; VERIFY it is not a registered CIP-10 label in active use).
 
 
@@ -1538,8 +1542,8 @@ Team document · simulated issuers and synthetic data only                      
 
 
  13.1 Bootstrap (once per environment)
-  1. pnpm keys:init generates admin, issuer, collector, exporter and grower keys into the encrypted
-     key store.
+  1. pnpm keys:init generates demo keys and imports the existing funded Cardano mnemonics into the
+     encrypted key store. Keep the passphrase and encrypted file backed up separately.
   2. pnpm contract:deploy deploys origin.compact, sets currentYear = 2026, stores the address in
      ops.contract.
   3. Admin registers issuers: Midnight registerIssuer (GI) + Cardano iss.reg for each issuer (GI,

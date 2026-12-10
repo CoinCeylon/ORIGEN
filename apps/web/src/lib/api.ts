@@ -1,6 +1,6 @@
 'use client';
 import type {
-  BatchRequest, CheckResult, IssueCertificateRequest, ProposeDeliveryRequest, RegisterProducerRequest, Role,
+  BatchRequest, CheckResult, ProposeDeliveryRequest, RegisterProducerRequest, Role,
   Rulebook, VerifyResult,
 } from '@cop/shared';
 import { getSession } from './session';
@@ -16,13 +16,14 @@ export class ApiError extends Error {
 
 async function request<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
   const token = getSession()?.token;
+  const isForm = typeof FormData !== 'undefined' && init.body instanceof FormData;
   const res = await fetch(`${BASE}${path}`, {
     method: init.method ?? 'GET',
     headers: {
-      ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
+      ...(init.body === undefined || isForm ? {} : { 'content-type': 'application/json' }),
       ...(token ? { authorization: `Bearer ${token}` } : {}),
     },
-    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    body: init.body === undefined ? undefined : isForm ? init.body as FormData : JSON.stringify(init.body),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -35,6 +36,11 @@ async function request<T>(path: string, init: { method?: string; body?: unknown 
 export type Producer = {
   producerCode: string; product: string; districtId: number; landSizeAcres: number; capacityKg: number;
   giEligible: boolean; smallholder: boolean; revoked: boolean; growerPhone: string; midnightTx: string | null;
+};
+/** qrPayload is JSON {p: producerCode, n: card nonce}; the backend returns it once, at registration. */
+export type RegisterProducerResponse = {
+  producerCode: string; capacityKg: number; qrPayload: string; midnightTx: string;
+  aiCheck: { ok: boolean; reasons: string[] };
 };
 export type Delivery = {
   id: string; deliveryCode: string; producerCode: string; grams: number; deliveryDate: string; status: string;
@@ -64,7 +70,7 @@ export const api = {
 
   producers: () => request<Producer[]>('/credentials'),
   registerProducer: (body: RegisterProducerRequest) =>
-    request<{ producerCode: string; capacityKg: number; aiCheck: { ok: boolean; reasons: string[] } }>('/credentials', { method: 'POST', body }),
+    request<RegisterProducerResponse>('/credentials', { method: 'POST', body }),
   revokeProducer: (code: string) => request(`/credentials/${encodeURIComponent(code)}/revoke`, { method: 'POST', body: {} }),
 
   deliveries: () => request<Delivery[]>('/deliveries'),
@@ -77,7 +83,8 @@ export const api = {
   smsReply: (phone: string, body: string) => request('/sms/inbound', { method: 'POST', body: { phone, body } }),
 
   issuedCertificates: () => request<CertificateView[]>('/certificates'),
-  issueCertificate: (body: IssueCertificateRequest) => request<CertificateView>('/certificates', { method: 'POST', body }),
+  /** Multipart: the request fields plus the PDF as a `file` part. */
+  issueCertificate: (body: FormData) => request<CertificateView>('/certificates', { method: 'POST', body }),
   setCertificateStatus: (id: string, status: string) =>
     request(`/certificates/${encodeURIComponent(id)}/status`, { method: 'POST', body: { status } }),
 

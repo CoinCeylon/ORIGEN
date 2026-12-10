@@ -8,14 +8,12 @@ import { createTestApp } from './helpers';
 const t = await createTestApp();
 afterAll(t.close);
 
-const pdf = (text: string) => Buffer.from(`%PDF-1.4 ${text}`).toString('base64');
 let admin: Record<string, string>, edb: Record<string, string>, slsi: Record<string, string>, exporter: Record<string, string>;
 
 const issue = async (headers: Record<string, string>, body: Record<string, unknown>) => {
-  const res = await t.app.inject({ method: 'POST', url: '/certificates', headers, payload: {
-    holderId: 'EXP-SIM-01', product: 'cinnamon', validFrom: '2026-01-01', validUntil: '2027-12-31',
-    documentBase64: pdf(JSON.stringify(body)), ...body,
-  } });
+  const res = await t.issueCertificate(headers, {
+    holderId: 'EXP-SIM-01', product: 'cinnamon', validFrom: '2026-01-01', validUntil: '2027-12-31', ...body,
+  }, `%PDF-1.4 ${JSON.stringify(body)}`);
   expect(res.statusCode).toBe(201);
   return res.json().certId as string;
 };
@@ -53,9 +51,9 @@ describe('issue certificates (13.4)', () => {
   });
 
   it('an SLSI issuer cannot issue a PCC mark', async () => {
-    const res = await t.app.inject({ method: 'POST', url: '/certificates', headers: slsi, payload: {
+    const res = await t.issueCertificate(slsi, {
       type: 'pcc-mark', holderId: 'EXP-SIM-01', product: 'cinnamon', scope: { kind: 'exporter' },
-      validFrom: '2026-01-01', validUntil: '2027-12-31', documentBase64: pdf('x') } });
+      validFrom: '2026-01-01', validUntil: '2027-12-31' }, '%PDF-1.4 x');
     expect(res.statusCode).toBe(422);
   });
 });

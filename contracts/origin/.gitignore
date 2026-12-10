@@ -1,0 +1,8 @@
+# compiler output (pnpm compile / compile:fast)
+/managed
+# wallet / private state created by deploy
+/midnight-level-db
+# wallet logs written by testkit
+/logs
+# local-chain deployment: the address differs per machine (commit shared-network files only)
+/deployments/undeployed.json

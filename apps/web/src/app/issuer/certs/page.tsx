@@ -1,35 +1,67 @@
 'use client';
+import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
+import { useMemo, useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { z } from 'zod';
+import { IssueCertificateRequest } from '@cop/shared';
 import { api } from '@/lib/api';
+import { zodFormErrors } from '@/lib/forms';
 import { RoleGate } from '@/components/RoleGate';
 import { useSession } from '@/components/useSession';
-import { Badge, Button, Card, ErrorText, Field, Input, Tx } from '@/components/ui';
+import { Badge, Button, Card, ErrorText, Field, Input, LinkButton, Tx } from '@/components/ui';
 
-async function toBase64(file: File) {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  let s = '';
-  for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s);
-}
+/** The backend's multipart limit for the certificate PDF. */
+const MAX_PDF_BYTES = 5_000_000;
+
+/** The request fields; the PDF itself travels as a separate multipart file part. */
+const IssueFields = IssueCertificateRequest.omit({ documentBase64: true });
+
+/**
+ * The fields people type, taken from the shared request schema. type, product and scope are filled in on
+ * submit, and the full set of fields is re-parsed with IssueFields before it is sent.
+ */
+const formSchema = (consignment: boolean) =>
+  IssueCertificateRequest.pick({ holderId: true, validFrom: true, validUntil: true })
+    .extend({ batchId: z.string().trim() })
+    .superRefine((v, ctx) => {
+      if (consignment && !v.batchId) ctx.addIssue({ code: 'custom', path: ['batchId'], message: 'Required for an inspection certificate' });
+      if (v.validFrom && v.validUntil && v.validUntil < v.validFrom) ctx.addIssue({ code: 'custom', path: ['validUntil'], message: 'Must be on or after Valid from' });
+    });
+type CertForm = z.infer<ReturnType<typeof formSchema>>;
 
 export default function CertIssuerPage() {
   const session = useSession();
   const isSlsi = session?.partyId.startsWith('SLSI');
   const qc = useQueryClient();
   const list = useQuery({ queryKey: ['certs', session?.partyId], queryFn: api.issuedCertificates, enabled: !!session });
-  const [holderId, setHolder] = useState('EXP-SIM-01');
-  const [batchId, setBatchId] = useState('CC-2026-001');
-  const [validFrom, setFrom] = useState('2026-01-01');
-  const [validUntil, setUntil] = useState('2027-12-31');
   const [file, setFile] = useState<File | null>(null);
+  const fileError = file && file.size > MAX_PDF_BYTES ? 'PDF must be 5 MB or smaller' : undefined;
+
+  const resolver = useMemo(() => zodResolver(formSchema(!!isSlsi), zodFormErrors), [isSlsi]);
+  const { register: field, handleSubmit, formState: { errors } } = useForm<CertForm>({
+    resolver,
+    defaultValues: { holderId: 'EXP-SIM-01', batchId: 'CC-2026-001', validFrom: '2026-01-01', validUntil: '2027-12-31' },
+  });
 
   const issue = useMutation({
-    mutationFn: async () => api.issueCertificate({
-      type: isSlsi ? 'slsi-inspection' : 'pcc-mark', holderId, product: 'cinnamon',
-      scope: isSlsi ? { kind: 'consignment', batchId } : { kind: 'exporter' }, validFrom, validUntil,
-      documentBase64: file ? await toBase64(file) : btoa(`%PDF-1.4 demo certificate ${Date.now()}`),
-    }),
+    mutationFn: async (f: CertForm) => {
+      const fields = IssueFields.parse({
+        type: isSlsi ? 'slsi-inspection' : 'pcc-mark', holderId: f.holderId.trim(), product: 'cinnamon',
+        scope: isSlsi ? { kind: 'consignment', batchId: f.batchId } : { kind: 'exporter' },
+        validFrom: f.validFrom, validUntil: f.validUntil,
+      });
+      const form = new FormData();
+      form.append('type', fields.type);
+      form.append('holderId', fields.holderId);
+      form.append('product', fields.product);
+      form.append('scope', JSON.stringify(fields.scope));
+      form.append('validFrom', fields.validFrom);
+      form.append('validUntil', fields.validUntil);
+      const pdf = file ?? new Blob([`%PDF-1.4 demo certificate ${Date.now()}`], { type: 'application/pdf' });
+      form.append('file', pdf, file?.name ?? 'certificate.pdf');
+      return api.issueCertificate(form);
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['certs'] }),
   });
   const status = useMutation({
@@ -37,31 +69,35 @@ export default function CertIssuerPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['certs'] }),
   });
 
-  const submit = (e: FormEvent) => { e.preventDefault(); issue.mutate(); };
+  const submit = handleSubmit((f) => { if (!fileError) issue.mutate(f); });
 
   return (
     <RoleGate roles={['cert_issuer']}>
       <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
         <Card title={isSlsi ? 'Issue an SLSI inspection certificate' : 'Issue a Pure Ceylon Cinnamon mark'}>
-          <form onSubmit={submit} className="space-y-3">
-            <Field label="Holder (exporter)"><Input value={holderId} onChange={(e) => setHolder(e.target.value)} /></Field>
-            {isSlsi && <Field label="Consignment (batch ID)" hint="Inspection applies to this batch only"><Input value={batchId} onChange={(e) => setBatchId(e.target.value)} /></Field>}
+          <form onSubmit={submit} noValidate className="space-y-3">
+            <Field label="Holder (exporter)" error={errors.holderId?.message}><Input autoComplete="off" {...field('holderId')} /></Field>
+            {isSlsi && (
+              <Field label="Consignment (batch ID)" hint="Inspection applies to this batch only" error={errors.batchId?.message}>
+                <Input autoComplete="off" {...field('batchId')} />
+              </Field>
+            )}
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Valid from"><Input type="date" value={validFrom} onChange={(e) => setFrom(e.target.value)} /></Field>
-              <Field label="Valid until"><Input type="date" value={validUntil} onChange={(e) => setUntil(e.target.value)} /></Field>
+              <Field label="Valid from" error={errors.validFrom?.message}><Input type="date" {...field('validFrom')} /></Field>
+              <Field label="Valid until" error={errors.validUntil?.message}><Input type="date" {...field('validUntil')} /></Field>
             </div>
-            <Field label="Certificate PDF" hint="Optional: a demo PDF is generated if empty">
+            <Field label="Certificate PDF" hint="Optional: a demo PDF is generated if empty" error={fileError}>
               <input type="file" accept="application/pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="text-sm" />
             </Field>
             <Button type="submit" disabled={issue.isPending} className="w-full">Sign and publish fingerprint</Button>
-            {issue.data && <p className="rounded-lg bg-leaf-50 px-3 py-2 text-sm text-leaf-700">Issued {issue.data.certId}. Fingerprint on Cardano.</p>}
+            {issue.data && <p role="status" className="rounded-lg bg-leaf-50 px-3 py-2 text-sm text-leaf-700">Issued {issue.data.certId}. Fingerprint on Cardano.</p>}
             <ErrorText error={issue.error} />
           </form>
         </Card>
         <Card title="Certificates issued">
           <table className="w-full text-sm">
             <thead className="text-left text-xs uppercase text-stone-500">
-              <tr><th className="py-2">ID</th><th>Holder</th><th>Scope</th><th>Valid</th><th>Cardano</th><th>Status</th><th /></tr>
+              <tr><th className="py-2">ID</th><th>Holder</th><th>Scope</th><th>Valid</th><th>Cardano</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr>
             </thead>
             <tbody className="divide-y divide-stone-100">
               {list.data?.map((c) => (
@@ -72,7 +108,7 @@ export default function CertIssuerPage() {
                   <td className="whitespace-nowrap text-xs">{c.validFrom} → {c.validUntil}</td>
                   <td><Tx id={c.cardanoTx} /></td>
                   <td><Badge value={c.status} /></td>
-                  <td>{c.status === 'active' && <button onClick={() => status.mutate({ id: c.certId, st: 'revoked' })} className="text-xs text-red-700 underline">revoke</button>}</td>
+                  <td>{c.status === 'active' && <LinkButton tone="danger" disabled={status.isPending} onClick={() => status.mutate({ id: c.certId, st: 'revoked' })} aria-label={`Revoke ${c.certId}`}>revoke</LinkButton>}</td>
                 </tr>
               ))}
             </tbody>

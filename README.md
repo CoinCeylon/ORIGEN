@@ -32,7 +32,7 @@ Open http://localhost:3000 → "Create demo issuers" → follow the 8 steps on t
 | `pnpm dev` | Run every app in dev mode |
 | `pnpm typecheck` / `pnpm lint` / `pnpm test` | Across all packages |
 | `pnpm db:up` / `pnpm db:down` / `pnpm db:reset` | Postgres (reset wipes data) |
-| `pnpm chain:up` / `pnpm chain:down` / `pnpm chain:logs` | Midnight local network (see below) |
+| `pnpm chain:up` / `pnpm chain:down` / `pnpm chain:logs` / `pnpm chain:hello` | Midnight local network (see below) |
 
 ## Midnight local network
 A local Midnight network (ledger 9, network id `undeployed`) with the image tags pinned in `docs/VERSIONS.md`.
@@ -41,8 +41,12 @@ Give Docker at least 8 GB of memory; the first `chain:up` downloads several GB o
 
 ```bash
 pnpm chain:up      # node, indexer, proof server (the indexer waits until the node has produced block 1)
-pnpm chain:down    # stop; chain state is not kept, so the next chain:up starts a fresh network
+pnpm chain:down    # stop the 3 Midnight containers (Postgres keeps running); the next chain:up starts a fresh network
+pnpm chain:hello   # toolchain check: compile, deploy and call the official hello-world contract
 ```
+
+`chain:hello` needs the Compact devtools and compiler versions from `docs/VERSIONS.md` and a running network.
+It lives in `contracts/hello-world` and is not part of `pnpm test`.
 
 | Service | Port | URL |
 |---|---|---|

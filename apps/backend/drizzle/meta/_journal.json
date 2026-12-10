@@ -22,6 +22,20 @@
       "when": 1796304513230,
       "tag": "0002_batches",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796720000000,
+      "tag": "0003_encrypted_keys",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796858061231,
+      "tag": "0004_huge_loners",
+      "breakpoints": true
     }
   ]
 }

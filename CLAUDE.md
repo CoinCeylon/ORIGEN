@@ -32,7 +32,9 @@ Pinned versions: docs/VERSIONS.md. Decisions: docs/adr/.
 - Never read or print files in secrets/ or any .env file.
 
 ## Git workflow
-- Branch per task: <member>/<short-topic>, e.g. m5/buyer-portal. Max 2 days per branch.
+- Branch per task: <type>/<short-topic> using the conventional-commit types, e.g. feat/contract-skeleton, chore/midnight-stack. Max 2 days per branch.
 - Conventional commits: feat, fix, test, refactor, docs, chore. PRs are squash-merged.
 - Every PR: tests for the happy path and at least one failure path, green CI, one review.
-- Do not commit or push unless the developer asks.
+- Never commit, push or run database operations (pnpm db:up / db:down / db:reset, migrations, seeds,
+  SQL against Postgres) yourself, even when asked whether something can be done. The developer runs
+  these manually: say whether it is ready and give the exact commands or commit message instead.

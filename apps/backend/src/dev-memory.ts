@@ -11,9 +11,11 @@ import { MIGRATIONS_DIR } from './infrastructure/db/client';
 import { DrizzleStore, type Db } from './infrastructure/db/drizzle-store';
 import * as schema from './infrastructure/db/schema';
 import { buildPorts } from './infrastructure/container';
+import { createMemoryKeyStore } from './infrastructure/keystore/key-store';
+const keyStore = await createMemoryKeyStore();
 const pg = new PGlite(); const db = drizzle(pg, { schema });
 await migrate(db, { migrationsFolder: MIGRATIONS_DIR });
-const config = loadConfig({ ...process.env, CHAIN_MODE: 'mock' });
-const app = await buildServer(config, { store: new DrizzleStore(db as unknown as Db), ports: buildPorts(config),
+const config = loadConfig({ ...process.env, CHAIN_MODE: 'mock', CARDANO_MODE: 'mock' });
+const app = await buildServer(config, { store: new DrizzleStore(db as unknown as Db, keyStore.dataKey), ports: await buildPorts(config), keyStore,
   schedule: (n, j) => { j().catch((e) => console.error(n, e)); } });
 await app.listen({ port: 4000, host: '0.0.0.0' });

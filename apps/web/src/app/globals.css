@@ -14,3 +14,14 @@
 body {
   @apply bg-stone-50 text-stone-900 antialiased;
 }
+
+/* Keyboard users always see where focus is (design §12.2). Mouse clicks do not trigger :focus-visible. */
+:where(a, button, input[type="checkbox"], input[type="radio"], input[type="file"], summary, [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 2px solid var(--color-bark-600);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+@media print {
+  body { background: white; }
+}
