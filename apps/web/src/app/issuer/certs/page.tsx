@@ -11,19 +11,15 @@ import { RoleGate } from '@/components/RoleGate';
 import { useSession } from '@/components/useSession';
 import { Badge, Button, Card, ErrorText, Field, Input, LinkButton, Tx } from '@/components/ui';
 
-async function toBase64(file: File) {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  let s = '';
-  for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s);
-}
-
-/** IssueCertificateRequest caps documentBase64 at 7,000,000 chars, i.e. about 5 MB of PDF. */
+/** The backend's multipart limit for the certificate PDF. */
 const MAX_PDF_BYTES = 5_000_000;
 
+/** The request fields; the PDF itself travels as a separate multipart file part. */
+const IssueFields = IssueCertificateRequest.omit({ documentBase64: true });
+
 /**
- * The fields people type, taken from the shared request schema. type, product, scope and the document are
- * filled in on submit, and the full body is re-parsed with IssueCertificateRequest before it is sent.
+ * The fields people type, taken from the shared request schema. type, product and scope are filled in on
+ * submit, and the full set of fields is re-parsed with IssueFields before it is sent.
  */
 const formSchema = (consignment: boolean) =>
   IssueCertificateRequest.pick({ holderId: true, validFrom: true, validUntil: true })
@@ -50,17 +46,26 @@ export default function CertIssuerPage() {
 
   const issue = useMutation({
     mutationFn: async (f: CertForm) => {
+      const fields = IssueFields.parse({
+        type: isSlsi ? 'slsi-inspection' : 'pcc-mark', holderId: f.holderId.trim(), product: 'cinnamon',
+        scope: isSlsi ? { kind: 'consignment', batchId: f.batchId } : { kind: 'exporter' },
+        validFrom: f.validFrom, validUntil: f.validUntil,
+      });
       const form = new FormData();
-      form.append('type', isSlsi ? 'slsi-inspection' : 'pcc-mark');
-      form.append('holderId', f.holderId.trim());
-      form.append('product', 'cinnamon');
-      form.append('scope', JSON.stringify(isSlsi ? { kind: 'consignment', batchId: f.batchId } : { kind: 'exporter' }));
-      form.append('validFrom', f.validFrom);
-      form.append('validUntil', f.validUntil);
-      const pdfBlob = file ?? new Blob([`%PDF-1.4 demo certificate ${Date.now()}`], { type: 'application/pdf' });
-      form.append('file', pdfBlob, file?.name ?? 'certificate.pdf');
+      form.append('type', fields.type);
+      form.append('holderId', fields.holderId);
+      form.append('product', fields.product);
+      form.append('scope', JSON.stringify(fields.scope));
+      form.append('validFrom', fields.validFrom);
+      form.append('validUntil', fields.validUntil);
+      const pdf = file ?? new Blob([`%PDF-1.4 demo certificate ${Date.now()}`], { type: 'application/pdf' });
+      form.append('file', pdf, file?.name ?? 'certificate.pdf');
       return api.issueCertificate(form);
     },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['certs'] }),
+  });
+  const status = useMutation({
+    mutationFn: ({ id, st }: { id: string; st: string }) => api.setCertificateStatus(id, st),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['certs'] }),
   });
 

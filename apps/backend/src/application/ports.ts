@@ -35,7 +35,8 @@ export class OriginProofError extends Error {
 export type Signer = 'admin' | 'exporter' | 'backend' | 'other';
 
 export type RegistryRecord = { t: string; [field: string]: unknown };
-export type ChainRecord = { txId: string; signer: Signer; seq: number; record: RegistryRecord };
+/** seq = position in chain order across all label-20261 records; blockTime = ISO time of the block, when known. */
+export type ChainRecord = { txId: string; signer: Signer; seq: number; record: RegistryRecord; blockTime?: string | null };
 
 /** Cardano: public registry, certificate fingerprints, batch certificates (M2). Metadata label 20261. */
 export interface PublicRegistryPort {
@@ -47,7 +48,8 @@ export interface PublicRegistryPort {
 
 /** Where certificate PDFs live (./storage locally). */
 export interface DocumentStorePort {
-  save(id: string, bytes: Uint8Array): Promise<void>;
+  /** Returns the path the file was stored at (kept in issuer.certificates.document_path). */
+  save(id: string, bytes: Uint8Array): Promise<string>;
   read(id: string): Promise<Uint8Array | null>;
 }
 

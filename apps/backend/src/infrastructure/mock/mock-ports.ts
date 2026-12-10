@@ -66,7 +66,7 @@ export class MockPublicRegistry implements PublicRegistryPort {
     await delay(this.latencyMs);
     const txId = fakeTx('ada');
     // structuredClone: what is on-chain can never change afterwards.
-    this.records.push({ txId, signer, seq: this.records.length, record: structuredClone(record) });
+    this.records.push({ txId, signer, seq: this.records.length, record: structuredClone(record), blockTime: new Date().toISOString() });
     return { txId };
   }
 
@@ -101,6 +101,6 @@ export class MockAnomaly implements AnomalyPort {
 /** In-memory document store for tests. */
 export class MemoryDocumentStore implements DocumentStorePort {
   readonly files = new Map<string, Uint8Array>();
-  async save(id: string, bytes: Uint8Array) { this.files.set(id, bytes); }
+  async save(id: string, bytes: Uint8Array) { this.files.set(id, bytes); return `memory:${id}`; }
   async read(id: string) { return this.files.get(id) ?? null; }
 }

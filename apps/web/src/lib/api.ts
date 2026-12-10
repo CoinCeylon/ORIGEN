@@ -1,6 +1,6 @@
 'use client';
 import type {
-  BatchRequest, CheckResult, IssueCertificateRequest, ProposeDeliveryRequest, RegisterProducerRequest, Role,
+  BatchRequest, CheckResult, ProposeDeliveryRequest, RegisterProducerRequest, Role,
   Rulebook, VerifyResult,
 } from '@cop/shared';
 import { getSession } from './session';
@@ -23,7 +23,7 @@ async function request<T>(path: string, init: { method?: string; body?: unknown 
       ...(init.body === undefined || isForm ? {} : { 'content-type': 'application/json' }),
       ...(token ? { authorization: `Bearer ${token}` } : {}),
     },
-    body: init.body === undefined ? undefined : isForm ? (init.body as FormData) : JSON.stringify(init.body),
+    body: init.body === undefined ? undefined : isForm ? init.body as FormData : JSON.stringify(init.body),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -83,7 +83,9 @@ export const api = {
   smsReply: (phone: string, body: string) => request('/sms/inbound', { method: 'POST', body: { phone, body } }),
 
   issuedCertificates: () => request<CertificateView[]>('/certificates'),
-  issueCertificate: (body: FormData) => request<CertificateView>('/certificates', { method: 'POST', body }),  setCertificateStatus: (id: string, status: string) =>
+  /** Multipart: the request fields plus the PDF as a `file` part. */
+  issueCertificate: (body: FormData) => request<CertificateView>('/certificates', { method: 'POST', body }),
+  setCertificateStatus: (id: string, status: string) =>
     request(`/certificates/${encodeURIComponent(id)}/status`, { method: 'POST', body: { status } }),
 
   heldCertificates: () => request<CertificateView[]>('/exporter/certificates'),
