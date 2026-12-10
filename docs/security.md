@@ -65,7 +65,7 @@ Gate C also requires A1–A8 to be rejected on the real stack, so every row abov
 
 - **Branch:** `test/a18-gitleaks-check` (deleted after test)
 - **PR:** `#17` (closed without merging)
-- **Fake secret used:** High-entropy GitHub-style token (`ghp_9xK2mP7qR4tV8wZ1yB5nC3jL6fD0sA2eH4uI`) in `leak-test.txt` *(Note: `AKIAIOSFODNN7EXAMPLE` and `AKIAZ234567890ABCDEF` were bypassed by gitleaks's default allowlist/entropy rules)*
+- **Fake secret used:** High-entropy GitHub-style token (`ghp_…` (redacted)) in `leak-test.txt` *(Note: `AKIAIOSFODNN7EXAMPLE` and `AKIAZ234567890ABCDEF` were bypassed by gitleaks's default allowlist/entropy rules)*
 - **CI run:** https://github.com/CoinCeylon/ORIGEN/actions/runs/48410705274/job/148685189274
 - **Result:** `CI/secrets-scan (pull_request)` failed in 12s as expected and blocked merge.
 
