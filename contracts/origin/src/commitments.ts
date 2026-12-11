@@ -88,6 +88,16 @@ const totTuple = tuple<[Uint8Array, Uint8Array, bigint]>(bytes32, bytes32, uint6
 const dlvTuple = tuple<[Uint8Array, Uint8Array, Uint8Array, Uint8Array, bigint, bigint, Uint8Array]>(
   bytes32, bytes32, bytes32, bytes32, uint64, uint16, bytes32,
 );
+const claimsType = product<{ producerCount: bigint; districtsMask: bigint; smallholderCount: bigint }>(
+  ['producerCount', 'districtsMask', 'smallholderCount'],
+  { producerCount: new CompactTypeUnsignedInteger(255n, 1), districtsMask: new CompactTypeUnsignedInteger(0xffff_ffffn, 4), smallholderCount: new CompactTypeUnsignedInteger(255n, 1) },
+);
+const batchRootType = new CompactTypeVector(10, bytes32);
+const batchRootTuple = tuple<[Uint8Array, Uint8Array[]]>(bytes32, batchRootType as CompactType<Uint8Array[]>);
+const claimsHashTuple = tuple<[Uint8Array, { producerCount: bigint; districtsMask: bigint; smallholderCount: bigint }]>(bytes32, claimsType);
+const batchFingerprintTuple = tuple<[Uint8Array, Uint8Array, bigint, bigint, Uint8Array, Uint8Array, Uint8Array]>(
+  bytes32, bytes32, new CompactTypeUnsignedInteger(255n, 1), uint64, bytes32, bytes32, bytes32,
+);
 
 /** Tree heights of the contract's HistoricMerkleTrees (§7.1). */
 export const CREDENTIALS_TREE_HEIGHT = 10;
@@ -176,6 +186,26 @@ export function deliveryCommit(input: {
 /** H('cop:nul', deliverySecret) (§6.2); spent in createBatch. */
 export const nullifier = (deliverySecret: Uint8Array): Uint8Array =>
   persistentHash(vec2Bytes32, [tag('cop:nul'), check32('deliverySecret', deliverySecret)]);
+
+export type BatchClaims = { producerCount: bigint; districtsMask: bigint; smallholderCount: bigint };
+
+/** Ordered ten-slot nullifier commitment; unused slots are represented by 32 zero bytes. */
+export function batchNullifierRoot(nullifiers: readonly Uint8Array[]): Uint8Array {
+  if (nullifiers.length !== 10) throw new Error(`batch requires exactly 10 nullifier slots, got ${nullifiers.length}`);
+  return persistentHash(batchRootTuple, [tag('cop:nroot'), nullifiers.map((n) => check32('nullifier', n))]);
+}
+
+export const batchClaimsHash = (claims: BatchClaims): Uint8Array =>
+  persistentHash(claimsHashTuple, [tag('cop:claims'), claims]);
+
+export function batchFingerprint(input: {
+  batchIdHash: Uint8Array; product: bigint; weightG: bigint; claims: BatchClaims;
+  certResultsHash: Uint8Array; nullifiersRoot: Uint8Array;
+}): Uint8Array {
+  return persistentHash(batchFingerprintTuple, [tag('cop:batch'), check32('batchIdHash', input.batchIdHash),
+    input.product, input.weightG, batchClaimsHash(input.claims), check32('certResultsHash', input.certResultsHash),
+    check32('nullifiersRoot', input.nullifiersRoot)]);
+}
 
 // ---- Day numbers (ADR 0003 D7) ----
 const DAY_ZERO_MS = Date.UTC(2026, 0, 1);
