@@ -16,6 +16,6 @@ const keyStore = await createMemoryKeyStore();
 const pg = new PGlite(); const db = drizzle(pg, { schema });
 await migrate(db, { migrationsFolder: MIGRATIONS_DIR });
 const config = loadConfig({ ...process.env, CHAIN_MODE: 'mock', CARDANO_MODE: 'mock' });
-const app = await buildServer(config, { store: new DrizzleStore(db as unknown as Db, keyStore.dataKey), ports: await buildPorts(config), keyStore,
+const app = await buildServer(config, { store: new DrizzleStore(db as unknown as Db, keyStore.dataKey), ports: await buildPorts(config, keyStore), keyStore,
   schedule: (n, j) => { j().catch((e) => console.error(n, e)); } });
 await app.listen({ port: 4000, host: '0.0.0.0' });

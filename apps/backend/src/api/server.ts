@@ -57,6 +57,9 @@ export async function buildServer(config: Config, deps: Deps, logStream?: NodeJS
     const stopReader = startChainReader(deps.ports.registry, deps.store, app.log);
     app.addHook('onClose', async () => stopReader());
   }
+  if (deps.ports.origin.kind === 'real' && deps.ports.origin.close) {
+    app.addHook('onClose', async () => deps.ports.origin.close!());
+  }
 
   await app.register(healthRoutes, { ports: deps.ports });
   await app.register(rulebookRoutes);

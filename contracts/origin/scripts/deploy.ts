@@ -16,7 +16,7 @@ import { WebSocket } from 'ws';
 import pino from 'pino';
 import { deployContract, submitCallTx } from '@midnightntwrk/midnight-js-contracts';
 import { ContractState } from '@midnightntwrk/midnight-js-protocol/v9/compact-runtime';
-import { getConfig, LOCAL_GENESIS_SEED } from '../src/config.js';
+import { getConfig, LOCAL_DEV_ADMIN_SECRET, LOCAL_DEV_STATE_PASSWORD, LOCAL_GENESIS_SEED } from '../src/config.js';
 import { buildWallet, syncWallet, toEnvironment } from '../src/wallet.js';
 import { buildProviders } from '../src/providers.js';
 import { CompiledOriginContract, ledger, pureCircuits, zkConfigPath } from '../src/contract.js';
@@ -30,9 +30,6 @@ import { loadOrCreateDemoSecret, parseSecret, type DemoRole } from '../src/demo-
 const PRIVATE_STATE_ID = 'originAdmin';
 const CURRENT_YEAR = 2026n;
 // Public, local-only values (like LOCAL_GENESIS_SEED). Refused on any other network.
-const LOCAL_DEV_ADMIN_SECRET = 'c0'.repeat(32);
-const LOCAL_DEV_STATE_PASSWORD = 'Origin-Local-Only-Password';
-
 const logger = pino({ level: process.env['LOG_LEVEL'] ?? 'info', transport: { target: 'pino-pretty' } });
 const config = getConfig();
 const isLocal = config.networkId === 'undeployed';

@@ -5,7 +5,8 @@
   "description": "Ceylon Origin Proof Midnight contract (design \u00a77): ledger state, admin circuits, simulator tests and local deploy.",
   "type": "module",
   "exports": {
-    "./commitments": "./src/commitments.ts"
+    "./commitments": "./src/commitments.ts",
+    "./runtime": "./src/runtime.ts"
   },
   "scripts": {
     "compile": "compact compile src/origin.compact managed/origin",

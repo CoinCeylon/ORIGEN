@@ -14,6 +14,15 @@ const Env = z.object({
   CHAIN_MODE: z.enum(['mock', 'real']).default('mock'),
   // Per-chain switch (ADR 0004). Unset = follow CHAIN_MODE.
   CARDANO_MODE: z.enum(['mock', 'real']).optional(),
+  MIDNIGHT_MODE: z.enum(['mock', 'real']).optional(),
+  MIDNIGHT_NETWORK: z.string().default('undeployed'),
+  MIDNIGHT_NODE_URL: z.string().default('http://localhost:9944'),
+  MIDNIGHT_INDEXER_URL: z.string().default('http://localhost:8088/api/v4/graphql'),
+  MIDNIGHT_INDEXER_WS_URL: z.string().default('ws://localhost:8088/api/v4/graphql/ws'),
+  PROOF_SERVER_URL: z.string().default('http://localhost:6300'),
+  MIDNIGHT_CONTRACT_ADDRESS: z.string().optional(),
+  PRIVATE_STATE_DIR: z.string().default('./.midnight-state'),
+  COP_PRIVATE_STATE_PASSWORD: z.string().default(''),
   DEMO_JWT_SECRET: z.string().min(8).default('dev-only-change-me'),
   AI_URL: z.string().default('http://localhost:8000'),
   STORAGE_DIR: z.string().default('./storage'),
@@ -24,6 +33,7 @@ const Env = z.object({
 }).transform((v) => ({
   ...v,
   CARDANO_MODE: v.CARDANO_MODE ?? v.CHAIN_MODE,
+  MIDNIGHT_MODE: v.MIDNIGHT_MODE ?? v.CHAIN_MODE,
 }));
 
 export type Config = z.infer<typeof Env>;
