@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import type {
-  BatchLink, BatchRow, CachedChainRecord, CertificateRow, DeliveryRow, ExporterRow, IssuerRow, ProducerRow, SmsRow, Store, TotalRow,
+  BatchLink, BatchRow, CachedChainRecord, CertificateRow, ChainTxRow, DeliveryRow, ExporterRow, IssuerRow, ProducerRow, SmsRow, Store, TotalRow,
 } from '../../application/store';
 import * as s from './schema';
 import { decryptValue, encryptValue, type EncryptedValue } from '../keystore/crypto';
@@ -222,6 +222,38 @@ export class DrizzleStore implements Store {
   async batchCertificateIds(batchId: string) {
     const rows = await this.db.select().from(s.batchCertificates).where(eq(s.batchCertificates.batchId, batchId));
     return rows.map((r) => r.certId);
+  }
+
+  async beginChainTx(input: Pick<ChainTxRow, 'chain' | 'kind' | 'idempotencyKey'>) {
+    return this.db.transaction(async (tx) => {
+      const now = new Date();
+      const [inserted] = await tx.insert(s.chainTxs).values({
+        ...input, status: 'submitted', attempts: 1, updatedAt: now,
+      }).onConflictDoNothing({ target: s.chainTxs.idempotencyKey }).returning();
+      if (inserted) return { row: inserted as ChainTxRow, started: true };
+
+      const [existing] = await tx.select().from(s.chainTxs).where(eq(s.chainTxs.idempotencyKey, input.idempotencyKey));
+      if (!existing) throw new Error(`Chain transaction ${input.idempotencyKey} disappeared while claiming it`);
+      if (existing.status !== 'failed') return { row: existing as ChainTxRow, started: false };
+
+      const [restarted] = await tx.update(s.chainTxs).set({
+        status: 'submitted', attempts: sql`${s.chainTxs.attempts} + 1`, lastError: null, updatedAt: now,
+      }).where(and(eq(s.chainTxs.idempotencyKey, input.idempotencyKey), eq(s.chainTxs.status, 'failed'))).returning();
+      if (restarted) return { row: restarted as ChainTxRow, started: true };
+      const [current] = await tx.select().from(s.chainTxs).where(eq(s.chainTxs.idempotencyKey, input.idempotencyKey));
+      if (!current) throw new Error(`Chain transaction ${input.idempotencyKey} disappeared while claiming it`);
+      return { row: current as ChainTxRow, started: false };
+    });
+  }
+
+  async findChainTx(idempotencyKey: string) {
+    const [row] = await this.db.select().from(s.chainTxs).where(eq(s.chainTxs.idempotencyKey, idempotencyKey));
+    return (row as ChainTxRow | undefined) ?? null;
+  }
+
+  async updateChainTx(idempotencyKey: string, patch: Partial<Pick<ChainTxRow, 'status' | 'txHash' | 'lastError' | 'result'>>) {
+    await this.db.update(s.chainTxs).set({ ...patch, updatedAt: new Date() })
+      .where(eq(s.chainTxs.idempotencyKey, idempotencyKey));
   }
 
   async replaceChainRecords(types: readonly string[], rows: CachedChainRecord[]) {

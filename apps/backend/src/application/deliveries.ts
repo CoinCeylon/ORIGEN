@@ -5,6 +5,7 @@ import * as cm from '@cop/origin/commitments';
 import { randomHex32 } from '../infrastructure/hashing';
 import { collectorSecret, growerSecretName, issuerSecret } from './compact-secrets';
 import type { Deps } from './deps';
+import { runChainWrite } from './chain-transactions';
 
 /** Flow 13.3 step 1–2: collector proposes a delivery; grower gets an SMS. */
 export async function proposeDelivery(deps: Deps, collectorId: string, req: ProposeDeliveryRequest) {
@@ -115,12 +116,14 @@ export async function recordDeliveryOnChain(deps: Deps, deliveryId: string) {
     collectorKeyHash: cm.collectorKeyHash(collectorSk),
   }));
 
-  const tx = await deps.ports.origin.recordDelivery({
+  const tx = await runChainWrite(deps, {
+    chain: 'midnight', kind: 'recordDelivery', idempotencyKey: `delivery:${delivery.id}:midnight`,
+  }, () => deps.ports.origin.recordDelivery({
     deliveryCommit, producerKey: producer.producerKey, newTotalCommit,
     collectorSecret: collectorSk, growerSecret: growerSk, credential, credentialSalt,
     oldTotal: BigInt(total.totalG), totalSalt, newTotalSalt: newSalt,
     grams: BigInt(delivery.grams), dayNumber: deliveryDay, deliverySecret,
-  });
+  }));
 
   await deps.store.saveTotal({
     producerCode: producer.producerCode, totalG: newTotalG, totalSalt: cm.toHex(newSalt), totalCommit: newTotalCommit,
