@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto';
-import { RULEBOOKS } from '@cop/shared';
+import { RULEBOOKS, type AiFlag, type ScoreDeliveryRequest } from '@cop/shared';
 import { OriginProofError } from '../../application/ports';
 import type {
-  AnomalyPort, ChainRecord, MidnightBatchInput, MidnightBatchRecord, DocumentStorePort, OriginLedgerPort, PublicRegistryPort, RegistryRecord, Signer,
+  AnomalyPort, ChainRecord, CheckCapacityInput, MidnightBatchInput, MidnightBatchRecord, DocumentStorePort,
+  OriginLedgerPort, PublicRegistryPort, RegistryRecord, ScoreDeliveryResult, Signer,
 } from '../../application/ports';
 import type { OriginProgress } from '../../application/ports';
 
@@ -120,14 +121,19 @@ export class MockPublicRegistry implements PublicRegistryPort {
   }
 }
 
-/** Rule-only stand-in for the AI service: capacity must fit land x district yield range. */
+const DEFAULT_HARVEST_MONTHS = [5, 6, 7, 10, 11, 12];
+
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
+}
+
+/** Rule-only stand-in for the AI service: mirrors services/ai capacity + delivery rules. */
 export class MockAnomaly implements AnomalyPort {
-  async checkCapacity(input: {
-    product: string;
-    districtId: number;
-    landSizeAcres: number;
-    claimedCapacityKg: number;
-  }) {
+  readonly kind = 'mock' as const;
+
+  async checkCapacity(input: CheckCapacityInput) {
     const ref = RULEBOOKS[input.product]?.aiYieldRefKgPerAcre.find(
       (y) => y.district === input.districtId,
     );
@@ -140,6 +146,53 @@ export class MockAnomaly implements AnomalyPort {
       expectedRangeKg: [lo, hi] as [number, number],
       reasons: ok ? [] : [`Claimed ${input.claimedCapacityKg} kg is far outside the expected ${lo}–${hi} kg for this land`],
     };
+  }
+
+  async scoreDelivery(input: ScoreDeliveryRequest): Promise<ScoreDeliveryResult> {
+    const flags: AiFlag[] = [];
+    const severities: number[] = [];
+
+    const harvestMonths = RULEBOOKS.cinnamon?.harvestMonths ?? DEFAULT_HARVEST_MONTHS;
+    const month = Number(input.date.slice(5, 7));
+    if (!harvestMonths.includes(month)) {
+      flags.push({
+        type: 'off_season',
+        reason: `Delivery in month ${month} is outside harvest months (${[...harvestMonths].sort((a, b) => a - b).join(', ')}).`,
+      });
+      severities.push(0.55);
+    }
+
+    if (input.priorDeliveries.length > 0) {
+      const med = median(input.priorDeliveries.map((d) => d.deliveryKg));
+      if (med > 0 && input.deliveryKg > 3 * med) {
+        flags.push({
+          type: 'spike',
+          reason: `Delivery of ${input.deliveryKg} kg is ${(input.deliveryKg / med).toFixed(1)}× the producer's median (${med} kg).`,
+        });
+        severities.push(0.75);
+      }
+    }
+
+    const priorTotal = input.priorDeliveries.reduce((sum, d) => sum + d.deliveryKg, 0);
+    const cumulative = priorTotal + input.deliveryKg;
+    if (input.capacityKg > 0 && cumulative / input.capacityKg >= 0.97) {
+      const pct = ((cumulative / input.capacityKg) * 100).toFixed(1);
+      flags.push({
+        type: 'at_limit',
+        reason: `Cumulative deliveries (${cumulative} kg) reach ${pct}% of registered capacity (${input.capacityKg} kg).`,
+      });
+      severities.push(0.85);
+    }
+
+    if (input.deliveryKg > input.capacityKg) {
+      flags.push({
+        type: 'capacity_range',
+        reason: `Delivery of ${input.deliveryKg} kg exceeds registered capacity (${input.capacityKg} kg).`,
+      });
+      severities.push(0.95);
+    }
+
+    return { score: severities.length ? Math.max(...severities) : 0, flags };
   }
 }
 

@@ -1,4 +1,4 @@
-import type { DeliveryStatus } from '@cop/shared';
+import type { AiFlag, DeliveryStatus } from '@cop/shared';
 
 /** Rows as the use cases see them. The Drizzle implementation maps tables to these. */
 export type ProducerRow = {
@@ -13,7 +13,13 @@ export type DeliveryRow = {
   id: string; deliveryCode: string; producerCode: string; collectorId: string; grams: number;
   deliveryDate: string; status: DeliveryStatus; deliverySecret: string | null;
   deliveryCommit: string | null; leafIndex: number | null; midnightTx: string | null;
-  failureCode: string | null; createdAt: Date;
+  failureCode: string | null; aiScore: number | null; aiFlags: AiFlag[]; createdAt: Date;
+};
+
+export type AlertRow = {
+  id: string; type: string; targetKind: string; targetId: string;
+  score: number; reason: string; reviewed: boolean;
+  reviewedBy: string | null; reviewedAt: Date | null; createdAt: Date;
 };
 
 export type TotalRow = { producerCode: string; totalG: number; totalSalt: string; totalCommit: string };
@@ -63,11 +69,15 @@ export interface Store {
 
   /** Sum of grams in pending + confirmed + recorded + transferred deliveries. */
   openGrams(producerCode: string): Promise<number>;
-  insertDelivery(d: Omit<DeliveryRow, 'id' | 'createdAt'>): Promise<DeliveryRow>;
+  insertDelivery(
+    d: Omit<DeliveryRow, 'id' | 'createdAt' | 'aiScore' | 'aiFlags'> & Partial<Pick<DeliveryRow, 'aiScore' | 'aiFlags'>>,
+  ): Promise<DeliveryRow>;
   findDelivery(id: string): Promise<DeliveryRow | null>;
   latestPendingDelivery(producerCode: string): Promise<DeliveryRow | null>;
   updateDelivery(id: string, patch: Partial<Omit<DeliveryRow, 'id'>>): Promise<void>;
   listDeliveries(collectorId: string): Promise<DeliveryRow[]>;
+  /** Non-rejected deliveries for one producer, oldest first (used to build priorDeliveries for AI scoring). */
+  listProducerDeliveries(producerCode: string): Promise<DeliveryRow[]>;
 
   getTotal(producerCode: string): Promise<TotalRow | null>;
   saveTotal(t: TotalRow): Promise<void>;
@@ -116,4 +126,8 @@ export interface Store {
 
   insertSms(m: Omit<SmsRow, 'id' | 'createdAt'>): Promise<void>;
   listSms(phone: string): Promise<SmsRow[]>;
+
+  insertAlert(a: Omit<AlertRow, 'id' | 'reviewed' | 'reviewedBy' | 'reviewedAt' | 'createdAt'>): Promise<AlertRow>;
+  listAlerts(filter?: { reviewed?: boolean }): Promise<AlertRow[]>;
+  reviewAlert(id: string, reviewerId: string): Promise<AlertRow | null>;
 }
