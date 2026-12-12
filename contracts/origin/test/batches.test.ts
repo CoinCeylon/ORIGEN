@@ -1,4 +1,4 @@
-// N-1 createBatch simulator coverage: successful batches and the circuit-level rejection cases.
+// createBatch simulator coverage (§7.2, §14 A2–A5): successful batches and every circuit-level rejection.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { pureCircuits, type BatchSlot } from '../managed/origin/contract/index.js';
 import * as cm from '../src/commitments.js';
@@ -72,7 +72,7 @@ describe('createBatch (simulator)', () => {
 
   function padded(slots: readonly BatchSlot[]): BatchSlot[] {
     if (slots.length === 0) throw new Error('use a real slot as the padding template');
-    return [...slots, ...Array.from({ length: 10 - slots.length }, () => ({ ...slots[0]!, used: false }))];
+    return [...slots, ...Array.from({ length: cm.BATCH_SLOTS - slots.length }, () => ({ ...slots[0]!, used: false }))];
   }
 
   function publicBatch(slots: readonly BatchSlot[], overrides: {
@@ -87,7 +87,8 @@ describe('createBatch (simulator)', () => {
       .map((s) => hex(cm.producerKey(s.credential.producerCode, s.credential.periodYear))));
     const claims = overrides.claims ?? { producerCount: BigInt(producers.size), districtsMask,
       smallholderCount: BigInt(smallholders.size) };
-    const nullifiers = slots.map((s) => s.used ? cm.nullifier(s.deliverySecret) : zero);
+    const batchSlots = padded(slots);
+    const nullifiers = batchSlots.map((s) => s.used ? cm.nullifier(s.deliverySecret) : zero);
     const nullifiersRoot = cm.batchNullifierRoot(nullifiers);
     const batchIdHash = overrides.batchIdHash ?? cm.randomSalt();
     const certResultsHash = overrides.certResultsHash ?? cm.randomSalt();
@@ -95,7 +96,7 @@ describe('createBatch (simulator)', () => {
     const lossBp = overrides.lossBp ?? 500n;
     const fingerprint = cm.batchFingerprint({ batchIdHash, product, weightG, claims, certResultsHash, nullifiersRoot });
     return {
-      ps: { exporterSecret: overrides.exporterSecret ?? exporter, batchSlots: padded(slots) } satisfies OriginPrivateState,
+      ps: { exporterSecret: overrides.exporterSecret ?? exporter, batchSlots } satisfies OriginPrivateState,
       args: [batchIdHash, product, weightG, lossBp, claims, certResultsHash, fingerprint] as const,
       batchIdHash,
     };
@@ -114,7 +115,11 @@ describe('createBatch (simulator)', () => {
   });
 
   it('keeps off-chain batch hashes byte-for-byte aligned with the Compact pure circuits', () => {
-    const nullifiers = Array.from({ length: 10 }, (_, i) => i % 3 === 0 ? cm.randomSalt() : zero);
+    const secret = cm.randomSalt();
+    expect(hex(cm.nullifier(secret))).toBe(hex(pureCircuits.nullifier(secret)));
+    const code = cm.encodeBatchId('EXP-2026-0001');
+    expect(hex(cm.batchIdHash(code))).toBe(hex(pureCircuits.batchIdHash(code)));
+    const nullifiers = Array.from({ length: cm.BATCH_SLOTS }, (_, i) => i % 3 === 0 ? cm.randomSalt() : zero);
     const claims = { producerCount: 3n, districtsMask: 0b10101n, smallholderCount: 2n };
     const batchIdHash = cm.randomSalt();
     const certResultsHash = cm.randomSalt();
@@ -124,6 +129,7 @@ describe('createBatch (simulator)', () => {
     expect(hex(cm.batchFingerprint({ batchIdHash, product: cm.PRODUCT_CODE.cinnamon, weightG: 10_000n,
       claims, certResultsHash, nullifiersRoot: root }))).toBe(hex(pureCircuits.batchFingerprint(
       batchIdHash, cm.PRODUCT_CODE.cinnamon, 10_000n, claims, certResultsHash, root)));
+    for (const d of [0n, 1n, 5n, 31n]) expect(pureCircuits.districtBit(d)).toBe(1n << d);
   });
 
   it('proves one delivery and stores its batch record and nullifier', async () => {
@@ -131,17 +137,50 @@ describe('createBatch (simulator)', () => {
     const r = await record(p, 150n * KG);
     const b = publicBatch([r.slot]);
     await submit(b);
-    expect(sim.ledger.batches.member(b.batchIdHash)).toBe(true);
     expect(sim.ledger.spent.member(cm.nullifier(r.slot.deliverySecret))).toBe(true);
+    const rec = sim.ledger.batches.lookup(b.batchIdHash);
+    expect(hex(rec.fingerprint)).toBe(hex(b.args[6]));
+    expect(rec.weightG).toBe(b.args[2]);
+    expect(rec).toMatchObject({ producerCount: 1n, districtsMask: 1n << p.fields.districtId, smallholderCount: 1n });
+    expect(hex(rec.exporterKeyHash)).toBe(hex(cm.exporterKeyHash(exporter)));
+    expect(hex(rec.certResultsHash)).toBe(hex(b.args[5]));
   });
 
-  it('proves three deliveries and counts distinct producers and districts', async () => {
+  it('proves three deliveries and counts distinct producers, districts and smallholders', async () => {
     const slots: BatchSlot[] = [];
     for (let i = 0; i < 3; i += 1) slots.push((await record(await issue(), 100n * KG)).slot);
     const b = publicBatch(slots);
     await submit(b);
     expect(sim.ledger.spent.size()).toBe(3n);
-    expect(sim.ledger.batches.member(b.batchIdHash)).toBe(true);
+    // issue(): districts 0, 1, 2; smallholder for credentials 0 and 2.
+    expect(sim.ledger.batches.lookup(b.batchIdHash)).toMatchObject(
+      { producerCount: 3n, districtsMask: 0b111n, smallholderCount: 2n });
+  });
+
+  it('counts a producer with several deliveries once', async () => {
+    const p = await issue();
+    const other = await issue();
+    const slots = [(await record(p, 50n * KG)).slot, (await record(other, 50n * KG)).slot, (await record(p, 50n * KG)).slot];
+    const b = publicBatch(slots);
+    expect(b.args[4]).toEqual({ producerCount: 2n, districtsMask: 0b11n, smallholderCount: 1n });
+    await submit(b);
+    expect(sim.ledger.spent.size()).toBe(3n);
+  });
+
+  it('rejects claims that do not match the slots', async () => {
+    const r = await record(await issue(), 100n * KG);
+    const inflated = { producerCount: 1n, districtsMask: 1n, smallholderCount: 0n };
+    await expect(submit(publicBatch([r.slot], { claims: { ...inflated, producerCount: 2n } }))).rejects.toThrow(/claims mismatch/);
+    await expect(submit(publicBatch([r.slot], { claims: { ...inflated, districtsMask: 0b11n } }))).rejects.toThrow(/claims mismatch/);
+    await expect(submit(publicBatch([r.slot], { claims: inflated }))).rejects.toThrow(/claims mismatch/); // is a smallholder
+  });
+
+  it('rejects a fingerprint that does not recompute', async () => {
+    const r = await record(await issue(), 100n * KG);
+    const b = publicBatch([r.slot]);
+    const [id, product, weightG, lossBp, claims, certResultsHash] = b.args;
+    await expect(sim.call('createBatch', b.ps, id, product, weightG, lossBp, claims, certResultsHash, cm.randomSalt()))
+      .rejects.toThrow(/fingerprint mismatch/);
   });
 
   it('rejects a nullifier already spent by another batch (A2)', async () => {
@@ -150,17 +189,31 @@ describe('createBatch (simulator)', () => {
     await expect(submit(publicBatch([r.slot]))).rejects.toThrow(/DELIVERY_REUSED/);
   });
 
-  it('rejects duplicate delivery slots (A3)', async () => {
+  it('rejects the same delivery twice in one batch (A3)', async () => {
     const r = await record(await issue(), 100n * KG);
     await expect(submit(publicBatch([r.slot, r.slot]))).rejects.toThrow(/DELIVERY_REUSED/);
+    const other = await record(await issue(), 100n * KG);
+    await expect(submit(publicBatch([r.slot, other.slot, r.slot]))).rejects.toThrow(/DELIVERY_REUSED/);
   });
 
-  it('rejects a batch above the processed input weight (A4)', async () => {
+  it('rejects a 1,200 kg batch from 1,000 kg of inputs (A4)', async () => {
+    const r = await record(await issue({ capacityG: 2_000n * KG }), 1_000n * KG);
+    await expect(submit(publicBatch([r.slot], { weightG: 1_200n * KG, lossBp: 0n }))).rejects.toThrow(/WEIGHT_IMBALANCE/);
+  });
+
+  it('accepts weight exactly at the loss allowance and rejects one gram more', async () => {
     const r = await record(await issue(), 100n * KG);
-    await expect(submit(publicBatch([r.slot], { weightG: 1_200n * KG }))).rejects.toThrow(/WEIGHT_IMBALANCE/);
+    // 100 kg in, 5% loss: at most 95 kg out.
+    await expect(submit(publicBatch([r.slot], { weightG: 95n * KG + 1n, lossBp: 500n }))).rejects.toThrow(/WEIGHT_IMBALANCE/);
+    await submit(publicBatch([r.slot], { weightG: 95n * KG, lossBp: 500n }));
   });
 
-  it('rejects a delivery with a revoked credential (A5)', async () => {
+  it('rejects a loss allowance above 100%', async () => {
+    const r = await record(await issue(), 100n * KG);
+    await expect(submit(publicBatch([r.slot], { lossBp: 10_001n }))).rejects.toThrow(/invalid loss allowance/);
+  });
+
+  it('rejects a delivery whose credential was revoked (A5)', async () => {
     const p = await issue();
     const r = await record(p, 100n * KG);
     await sim.call('revokeCredential', { issuerSecret: issuer, credential: p.fields, credentialSalt: p.salt },
@@ -168,22 +221,42 @@ describe('createBatch (simulator)', () => {
     await expect(submit(publicBatch([r.slot]))).rejects.toThrow(/CREDENTIAL_REVOKED/);
   });
 
-  it('rejects wrong product, non-GI credentials, and an unregistered exporter', async () => {
+  it('rejects a delivery for a different product', async () => {
     const cinnamon = await record(await issue(), 100n * KG);
-    await expect(submit(publicBatch([cinnamon.slot], { product: cm.PRODUCT_CODE.pepper }))).rejects.toThrow(/wrong product/);
-    const notGi = await record(await issue({ giEligible: false }), 100n * KG);
-    await expect(submit(publicBatch([notGi.slot]))).rejects.toThrow(/not GI-eligible/);
-    await expect(submit(publicBatch([cinnamon.slot], { exporterSecret: cm.randomSalt() }))).rejects.toThrow(/UNREGISTERED_EXPORTER/);
+    await expect(submit(publicBatch([cinnamon.slot], { product: cm.PRODUCT_CODE.pepper }))).rejects.toThrow(/WRONG_PRODUCT/);
+    await expect(submit(publicBatch([cinnamon.slot], { product: 7n }))).rejects.toThrow(/WRONG_PRODUCT/);
   });
 
-  it('rejects reused batch IDs and batches with no used slots', async () => {
+  it('rejects a delivery from a producer who is not GI-eligible', async () => {
+    const notGi = await record(await issue({ giEligible: false }), 100n * KG);
+    await expect(submit(publicBatch([notGi.slot]))).rejects.toThrow(/NOT_GI_ELIGIBLE/);
+  });
+
+  it('rejects an unregistered exporter', async () => {
     const r = await record(await issue(), 100n * KG);
-    const first = publicBatch([r.slot]);
+    await expect(submit(publicBatch([r.slot], { exporterSecret: cm.randomSalt() }))).rejects.toThrow(/exporter not registered/);
+  });
+
+  it('rejects a delivery that is not in the deliveries tree', async () => {
+    const r = await record(await issue(), 100n * KG);
+    const forged = { ...r.slot, grams: r.slot.grams + 1n, deliveryPath: { ...r.slot.deliveryPath, leaf: cm.deliveryCommit({
+      deliverySecret: r.slot.deliverySecret, producerKey: r.producer.pk, credCommit: r.producer.cc,
+      grams: r.slot.grams + 1n, dayNumber: r.slot.day, collectorKeyHash: r.slot.collectorKeyHash }) } };
+    await expect(submit(publicBatch([forged]))).rejects.toThrow(/DELIVERY_UNKNOWN/);
+  });
+
+  it('rejects a reused batch ID', async () => {
+    const r1 = await record(await issue(), 100n * KG);
+    const r2 = await record(await issue(), 100n * KG);
+    const first = publicBatch([r1.slot]);
     await submit(first);
-    const reused = publicBatch([r.slot], { batchIdHash: first.batchIdHash });
-    await expect(submit(reused)).rejects.toThrow(/batch already exists/);
+    await expect(submit(publicBatch([r2.slot], { batchIdHash: first.batchIdHash }))).rejects.toThrow(/batch already exists/);
+  });
+
+  it('rejects a batch with no used slots', async () => {
+    const r = await record(await issue(), 100n * KG);
     const empty = publicBatch([r.slot]);
-    const emptyPrivateState = { ...empty.ps, batchSlots: empty.ps.batchSlots!.map((slot) => ({ ...slot, used: false })) };
-    await expect(sim.call('createBatch', emptyPrivateState, ...empty.args)).rejects.toThrow(/empty batch/);
+    const ps = { ...empty.ps, batchSlots: empty.ps.batchSlots.map((slot) => ({ ...slot, used: false })) };
+    await expect(sim.call('createBatch', ps, ...empty.args)).rejects.toThrow(/empty batch/);
   });
 });

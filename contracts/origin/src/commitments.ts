@@ -40,6 +40,7 @@ export type ProductName = keyof typeof PRODUCT_CODE;
 const bytes32 = new CompactTypeBytes(32);
 const uint8 = new CompactTypeUnsignedInteger(255n, 1);
 const uint16 = new CompactTypeUnsignedInteger(65535n, 2);
+const uint32 = new CompactTypeUnsignedInteger(4294967295n, 4);
 const uint64 = new CompactTypeUnsignedInteger(18446744073709551615n, 8);
 const vec2Bytes32 = new CompactTypeVector(2, bytes32);
 
@@ -88,15 +89,17 @@ const totTuple = tuple<[Uint8Array, Uint8Array, bigint]>(bytes32, bytes32, uint6
 const dlvTuple = tuple<[Uint8Array, Uint8Array, Uint8Array, Uint8Array, bigint, bigint, Uint8Array]>(
   bytes32, bytes32, bytes32, bytes32, uint64, uint16, bytes32,
 );
-const claimsType = product<{ producerCount: bigint; districtsMask: bigint; smallholderCount: bigint }>(
+/** Same shape as the contract's BatchClaims struct. */
+export type BatchClaims = { producerCount: bigint; districtsMask: bigint; smallholderCount: bigint };
+const claimsType = product<BatchClaims>(
   ['producerCount', 'districtsMask', 'smallholderCount'],
-  { producerCount: new CompactTypeUnsignedInteger(255n, 1), districtsMask: new CompactTypeUnsignedInteger(0xffff_ffffn, 4), smallholderCount: new CompactTypeUnsignedInteger(255n, 1) },
+  { producerCount: uint8, districtsMask: uint32, smallholderCount: uint8 },
 );
-const batchRootType = new CompactTypeVector(10, bytes32);
+const batchRootType = new CompactTypeVector(10, bytes32); // BATCH_SLOTS
 const batchRootTuple = tuple<[Uint8Array, Uint8Array[]]>(bytes32, batchRootType as CompactType<Uint8Array[]>);
-const claimsHashTuple = tuple<[Uint8Array, { producerCount: bigint; districtsMask: bigint; smallholderCount: bigint }]>(bytes32, claimsType);
+const claimsHashTuple = tuple<[Uint8Array, BatchClaims]>(bytes32, claimsType);
 const batchFingerprintTuple = tuple<[Uint8Array, Uint8Array, bigint, bigint, Uint8Array, Uint8Array, Uint8Array]>(
-  bytes32, bytes32, new CompactTypeUnsignedInteger(255n, 1), uint64, bytes32, bytes32, bytes32,
+  bytes32, bytes32, uint8, uint64, bytes32, bytes32, bytes32,
 );
 
 /** Tree heights of the contract's HistoricMerkleTrees (§7.1). */
@@ -136,6 +139,16 @@ export function encodeProducerCode(producerCode: string): Uint8Array {
   if (producerCode.length === 0) throw new Error('producerCode is empty');
   return new Uint8Array(createHash('sha256').update(`cop:pcode:${producerCode}`, 'utf8').digest());
 }
+
+/** SHA-256(UTF-8("cop:bid:" + batchId)): the batch ID as the Bytes<32> input of batchIdHash. */
+export function encodeBatchId(batchId: string): Uint8Array {
+  if (batchId.length === 0) throw new Error('batchId is empty');
+  return new Uint8Array(createHash('sha256').update(`cop:bid:${batchId}`, 'utf8').digest());
+}
+
+/** H('cop:bid', batchIdCode); batchIdCode = encodeBatchId(batchId). Key of the batches map. */
+export const batchIdHash = (batchIdCode: Uint8Array): Uint8Array =>
+  persistentHash(vec2Bytes32, [tag('cop:bid'), check32('batchIdCode', batchIdCode)]);
 
 // ---- §6.2 values ----
 export const adminKeyHash = (adminSecret: Uint8Array): Uint8Array => keyHash('cop:admin', adminSecret);
@@ -183,21 +196,26 @@ export function deliveryCommit(input: {
   ]);
 }
 
-/** H('cop:nul', deliverySecret) (§6.2); spent in createBatch. */
+/** H('cop:nul', deliverySecret) (§6.2); spent in createBatch. Mirrors the nullifier circuit. */
 export const nullifier = (deliverySecret: Uint8Array): Uint8Array =>
   persistentHash(vec2Bytes32, [tag('cop:nul'), check32('deliverySecret', deliverySecret)]);
 
-export type BatchClaims = { producerCount: bigint; districtsMask: bigint; smallholderCount: bigint };
+/** Fixed slot count N of createBatch (§7.3). */
+export const BATCH_SLOTS = 10;
 
-/** Ordered ten-slot nullifier commitment; unused slots are represented by 32 zero bytes. */
+/** H('cop:nroot', n0..n9): the ten nullifiers in slot order; unused slots are 32 zero bytes. */
 export function batchNullifierRoot(nullifiers: readonly Uint8Array[]): Uint8Array {
-  if (nullifiers.length !== 10) throw new Error(`batch requires exactly 10 nullifier slots, got ${nullifiers.length}`);
+  if (nullifiers.length !== BATCH_SLOTS) {
+    throw new Error(`batch requires exactly ${BATCH_SLOTS} nullifier slots, got ${nullifiers.length}`);
+  }
   return persistentHash(batchRootTuple, [tag('cop:nroot'), nullifiers.map((n) => check32('nullifier', n))]);
 }
 
+/** H('cop:claims', producerCount, districtsMask, smallholderCount). */
 export const batchClaimsHash = (claims: BatchClaims): Uint8Array =>
   persistentHash(claimsHashTuple, [tag('cop:claims'), claims]);
 
+/** H('cop:batch', batchIdHash, product, weightG, claimsHash, certResultsHash, nullifiersRoot) (§6.2). */
 export function batchFingerprint(input: {
   batchIdHash: Uint8Array; product: bigint; weightG: bigint; claims: BatchClaims;
   certResultsHash: Uint8Array; nullifiersRoot: Uint8Array;

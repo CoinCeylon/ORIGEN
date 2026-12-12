@@ -4,7 +4,9 @@
 import type { MerkleTreePath, WitnessContext } from '@midnight-ntwrk/compact-runtime';
 import type { BatchSlot, CredentialFields, Ledger, Witnesses } from '../managed/origin/contract/index.js';
 
-export type { CredentialFields };
+import { BATCH_SLOTS } from './commitments.js';
+
+export type { BatchSlot, CredentialFields };
 
 export type OriginPrivateState = {
   /** 32-byte admin secret; adminKey(adminSecret) must equal the ledger's adminKeyHash. */
@@ -36,7 +38,8 @@ export type OriginPrivateState = {
   readonly dayNumber?: bigint;
   /** 32-byte random delivery secret (§6.2); later used for the nullifier. */
   readonly deliverySecret?: Uint8Array;
-  /** Batch private input at the requested slot (fixed N = 10). */
+  // ---- createBatch ----
+  /** Exactly BATCH_SLOTS (10) slots; padding slots carry used = false and any well-typed values. */
   readonly batchSlots?: readonly BatchSlot[];
 };
 
@@ -70,9 +73,9 @@ export const witnesses: Witnesses<OriginPrivateState> = {
   dayNumber: ({ privateState }: Ctx) => [privateState, present('dayNumber', privateState.dayNumber)],
   deliverySecret: ({ privateState }: Ctx) => [privateState, bytes32('deliverySecret', privateState.deliverySecret)],
   exporterSecret: ({ privateState }: Ctx) => [privateState, bytes32('exporterSecret', privateState.exporterSecret)],
-  batchSlot: ({ privateState }, index) => {
-    const slot = privateState.batchSlots?.[Number(index)];
-    if (!slot) throw new Error(`batch slot ${index} not set in private state`);
-    return [privateState, slot];
+  batchSlots: ({ privateState }: Ctx) => {
+    const slots = present('batchSlots', privateState.batchSlots);
+    if (slots.length !== BATCH_SLOTS) throw new Error(`batchSlots must have ${BATCH_SLOTS} slots, got ${slots.length}`);
+    return [privateState, [...slots]];
   },
 };
