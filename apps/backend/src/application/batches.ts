@@ -1,8 +1,9 @@
-import { chunk64, payloadHash, signHash } from '@cop/crypto';
+import { payloadHash, signHash } from '@cop/crypto';
 import { Product, RULEBOOKS, overallResult, type BatchRequest, type CheckResult, type PublicClaims } from '@cop/shared';
 import { assertTransition, computeClaims, originPreChecks, type BatchInput } from '../domain/batch-rules';
 import { DomainError } from '../domain/errors';
 import { fromHex, nullifier, toHex } from '@cop/origin/commitments';
+import { batchRecord } from '../infrastructure/cardano/records';
 import { h } from '../infrastructure/hashing';
 import { verifyCertificates } from './certificates';
 import type { Deps } from './deps';
@@ -118,25 +119,29 @@ export async function proveAndPublish(deps: Deps, batchId: string) {
 
   // --- Cardano: exporter-signed batch certificate (design §8.3 "batch") -------
   await moveTo(deps, batch, 'publishing');
-  const exporter = await ensureExporter(deps, batch.exporterId);
+  await ensureExporter(deps, batch.exporterId);
   const certChecks = (batch.checks as CheckResult[]) ?? [];
   const certIds = await deps.store.batchCertificateIds(batch.id);
-  const record: Record<string, unknown> = {
-    v: 1, t: 'batch', sim: true, bid: batch.id, prod: batch.product, wg: batch.weightG,
+  const fields = {
+    bid: batch.id, prod: batch.product, wg: batch.weightG,
     dist: claims.districts, pc: claims.producerCount, shp: claims.smallholderShareBp, gi: claims.giBacked,
     fp: fingerprint, mn: { c: deps.ports.origin.contractAddress, tx: midnightTx },
     certs: await Promise.all(certIds.map(async (cid) => ({
-      typ: (await deps.store.findCertificate(cid))?.type,
+      typ: (await deps.store.findCertificate(cid))!.type,
       cid,
       res: certChecks.find((c) => c.name.includes(cid))?.state ?? 'unused',
     }))),
     exp: batch.exporterId,
   };
-  record.sig = chunk64(await signHash(payloadHash(record), deps.keyStore.get(`ed25519.exporter.${batch.exporterId}.private`)));
+  // Signed over the unchunked record, which is what readers see after decoding.
+  const signature = await signHash(
+    payloadHash({ v: 1, t: 'batch', sim: true, ...fields }),
+    deps.keyStore.get(`ed25519.exporter.${batch.exporterId}.private`),
+  );
 
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
-      const { txId } = await deps.ports.registry.publish(record as { t: string }, 'exporter');
+      const { txId } = await deps.ports.registry.publish(batchRecord({ ...fields, sig: signature }), 'exporter');
       await moveTo(deps, batch, 'published', { cardanoTx: txId });
       return;
     } catch {
