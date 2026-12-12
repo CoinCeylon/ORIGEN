@@ -72,7 +72,7 @@ export default function ExporterPage() {
           <ul className="divide-y divide-stone-100 text-sm">
             {available.data?.map((d) => (
               <li key={d.deliveryId} className="flex items-center gap-3 py-2">
-                <input type="checkbox" checked={picked.includes(d.deliveryId)} disabled={!picked.includes(d.deliveryId) && picked.length >= 10}
+                <input data-testid={`exporter-delivery-${d.deliveryCode}`} type="checkbox" checked={picked.includes(d.deliveryId)} disabled={!picked.includes(d.deliveryId) && picked.length >= 10}
                   onChange={() => toggle(picked, setPicked, d.deliveryId)} aria-label={d.deliveryCode} />
                 <span className="font-mono">{d.deliveryCode}</span>
                 <span className="ml-auto">{kg(d.grams)}</span>
@@ -88,7 +88,7 @@ export default function ExporterPage() {
           <ul className="space-y-2 text-sm">
             {certs.data?.map((c) => (
               <li key={c.certId} className="flex items-center gap-3">
-                <input type="checkbox" checked={certIds.includes(c.certId)} onChange={() => toggle(certIds, setCertIds, c.certId)} aria-label={c.certId} />
+                <input data-testid={`exporter-cert-${c.certId}`} type="checkbox" checked={certIds.includes(c.certId)} onChange={() => toggle(certIds, setCertIds, c.certId)} aria-label={c.certId} />
                 <span className="font-mono">{c.certId}</span>
                 <span className="text-stone-600">{c.type}{c.scope.kind === 'consignment' ? ` · ${c.scope.batchId}` : ''}</span>
                 <span className="ml-auto text-xs text-stone-500">until {c.validUntil}</span>
@@ -97,28 +97,28 @@ export default function ExporterPage() {
           </ul>
           {certs.data?.length === 0 && <p className="text-sm text-stone-500">No certificates issued to you yet.</p>}
           <div className="mt-4 grid grid-cols-2 gap-3">
-            <Field label="Batch ID"><Input value={batchId} onChange={(e) => setBatchId(e.target.value)} /></Field>
-            <Field label="Export weight (kg)" hint={`Leave empty for ${maxKg} kg`}><Input type="number" step="0.001" value={weightKg} onChange={(e) => setWeightKg(e.target.value)} /></Field>
+            <Field label="Batch ID"><Input data-testid="batch-id-input" value={batchId} onChange={(e) => setBatchId(e.target.value)} /></Field>
+            <Field label="Export weight (kg)" hint={`Leave empty for ${maxKg} kg`}><Input data-testid="batch-weight-input" type="number" step="0.001" value={weightKg} onChange={(e) => setWeightKg(e.target.value)} /></Field>
           </div>
-          <Button className="mt-4 w-full" disabled={!picked.length || submit.isPending} onClick={() => submit.mutate()}>Build, prove and publish batch</Button>
+          <Button data-testid="batch-submit" className="mt-4 w-full" disabled={!picked.length || submit.isPending} onClick={() => submit.mutate()}>Build, prove and publish batch</Button>
           <ErrorText error={submit.error} />
         </Card>
 
         {tracking && batch.data && (
-          <div className="lg:col-span-2">
+          <div data-testid="batch-result" data-status={batch.data.status} className="lg:col-span-2">
             <Card title={`3. Batch ${batch.data.batchId}`} aside={<span className="text-sm text-stone-600">{batch.data.weightKg} kg · {batch.data.deliveries} deliveries</span>}>
               {batch.data.status === 'rejected' || batch.data.status.startsWith('failed') ? (
-                <div>
+                <div data-testid="batch-rejected">
                   <p className="mb-3 text-sm font-medium text-red-800">Rejected before any proof was made ({batch.data.failureCode}). Deliveries were released.</p>
                   <ul className="space-y-2">{batch.data.checks?.filter((c) => c.state !== 'valid').map((c, i) => <CheckRow key={i} check={c} />)}</ul>
                 </div>
               ) : (
                 <div className="flex flex-wrap items-start gap-6">
                   <div className="min-w-0 flex-1 space-y-3">
-                    <Timeline status={batch.data.status} />
+                    <div data-testid="batch-timeline"><Timeline status={batch.data.status} /></div>
                     <p className="text-sm">Midnight: <Tx id={batch.data.midnightTx} /> · Cardano: <Tx id={batch.data.cardanoTx} /></p>
                     {batch.data.verifyUrl && (
-                      <Link href={`/verify/${encodeURIComponent(batch.data.batchId)}`} className="inline-block text-sm font-medium text-bark-600 underline">Open the buyer view →</Link>
+                      <Link data-testid="batch-verify-link" href={`/verify/${encodeURIComponent(batch.data.batchId)}`} className="inline-block text-sm font-medium text-bark-600 underline">Open the buyer view →</Link>
                     )}
                   </div>
                   {qr && <img src={qr} alt={`QR code for ${batch.data.verifyUrl}`} className="rounded-lg border border-stone-200" width={180} height={180} />}

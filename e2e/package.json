@@ -1,0 +1,18 @@
+{
+  "name": "@cop/e2e",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit",
+    "test": "echo \"e2e: run via pnpm e2e\"",
+    "e2e": "playwright test",
+    "e2e:real": "node ./scripts/run-real.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0",
+    "@types/node": "^22",
+    "typescript": "5.9.3"
+  }
+}
