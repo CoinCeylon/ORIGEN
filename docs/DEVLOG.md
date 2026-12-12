@@ -12,19 +12,32 @@ Newest entries at the top. One entry per notable change or decision: date, what 
   in `deployments/undeployed.json`) and checks it is in `exporterKeys`. Redeployed, so the contract
   address changed. `pnpm keys:import-demo` copies the demo collector and exporter secrets into the
   backend key store.
-- **createBatch (N = 10) could not be proved on the local network: the proof server ran out of memory
-  twice** (Docker `OOMKilled`, exit 137). Measured with `pnpm --filter @cop/origin measure:batch` on
-  an Apple M1 with 8 GB (Docker VM 7.75 GiB, 8 CPUs), proof server 9.0.2, cold for `createBatch` both
-  times (first `createBatch` proof since the container started).
-  - Run 1: killed about 100 s after the request reached the proof server.
-  - Run 2, other apps closed: killed about 70 s into the proof.
-  - The 1-slot batch never ran either: the circuit always has 10 slots, so a 1-slot batch costs the
-    same memory as a full one.
-- Setup proofs in run 2 were normal: `issueCredential` proving 14.4–17.7 s (end to end 30.7–37.9 s);
-  `recordDelivery` proving 13.5–31.0 s (end to end 29.4–48.1 s; 31.0 s was the first, cold).
-- Decision D1 fallback is triggered: N goes from 10 to 6. That changes `MAX_DELIVERIES_PER_BATCH` in
-  `packages/shared`, so it is its own shared PR, followed by the circuit and `BATCH_SLOTS` change.
-  Proof times get measured again at N = 6.
+- **createBatch (N = 10) benchmark results (`pnpm --filter @cop/origin measure:batch`, proof server 9.0.2):**
+  - **8 GB machine (Apple M1, 8 GB; Docker VM 7.75 GiB, 8 CPUs):** the proof server ran out of
+    memory twice (Docker `OOMKilled`, exit 137), cold for `createBatch` both times:
+    - Run 1: killed about 100 s after the request reached the proof server.
+    - Run 2, other apps closed: killed about 70 s into the proof.
+    - The 1-slot batch never completed either: the circuit always has 10 slots, so a 1-slot batch
+      costs the same memory as a full one.
+    - Setup proofs in run 2: `issueCredential` proving 14.4–17.7 s (end to end 30.7–37.9 s);
+      `recordDelivery` proving 13.5–31.0 s (end to end 29.4–48.1 s; 31.0 s was the first, cold).
+  - **16 GB machine (13th Gen Intel Core i7-13700H, 20 logical CPUs, 16 GB RAM / Windows 11 WSL2;
+    Docker `memory=12GB`, `swap=8GB`, 11.68 GiB reported):** both proofs succeeded and finalized on
+    chain, starting from a fresh `chain:up` + deploy:
+    - **1-slot batch (cold, first `createBatch` since `chain:up`):** proving **141.0 s**, end to end
+      **161.5 s** (tx `0038a1326387180012553ee90abe5ff638c21effbb15e3feadbd4c00f2f9a1b882`); peak
+      proof-server memory **10.37 GiB** (`88.76%`).
+    - **10-slot batch (warm, immediately after 1-slot):** proving **105.6 s**, end to end **125.6 s**
+      (tx `00ba30e411b816e063159328af70be21e0c31b9539a55587a61d9be3730b1aa69c`); peak proof-server
+      memory **10.59 GiB** (`90.66%`, sampled every 2 s, 238 samples).
+    - Setup proofs on the same run: 3 `issueCredential` calls proving 4.9–6.0 s (end to end
+      24.0–29.3 s); 11 `recordDelivery` calls proving 8.6–13.5 s (mean 9.35 s, 13.5 s cold first
+      call; end to end 23.9–30.7 s).
+- **Decision D1 fallback is confirmed on both RAM and proving time:** N = 10 OOMs on 8 GB machines
+  (peaks at 10.59 GiB) and still exceeds the 90 s proving target even warm on a 16 GB / 12 GB Docker
+  machine (105.6 s). N drops from 10 to 6 in a separate `packages/shared` PR (`MAX_DELIVERIES_PER_BATCH`),
+  followed by updating the circuit, `BATCH_SLOTS`, DB slot constraint and exporter UI. `N = 6` has not
+  been benchmarked yet and must be re-measured with `measure:batch` after that PR lands.
 
 ## 2026-12-10: Cardano live: per-chain switch, chain_records cache, PDF upload
 

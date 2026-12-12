@@ -18,11 +18,15 @@ replaced here.
   `MAX_DELIVERIES_PER_BATCH` in `packages/shared`, so it is its own shared PR, never part of a
   feature branch.
 
-  **Outcome (2026-12-12):** at N = 10 the proof server ran out of memory on the demo machine
-  (Apple M1, 8 GB; Docker VM 7.75 GiB) in two runs, so the fallback applies: N becomes 6 in a
-  separate shared PR, then proof times are measured again. Details in [DEVLOG](../DEVLOG.md).
-  Everything below is written for N = 10 and changes only in the slot count (6 slots, 15 pairwise
-  comparisons, `H('cop:nroot', n0..n5)`).
+  **Outcome (2026-12-12):** at N = 10 the proof server ran out of memory on an 8 GB machine
+  (Apple M1, 8 GB; Docker VM 7.75 GiB) in two runs, and on a 16 GB machine (Intel i7-13700H,
+  20 logical CPUs; Docker `memory=12GB` / 11.68 GiB reported) both proofs succeeded but still
+  exceeded the 90 s target: 1-slot cold proving **141.0 s** (161.5 s e2e, 10.37 GiB peak) and
+  10-slot warm proving **105.6 s** (125.6 s e2e, **10.59 GiB** peak). Both memory and latency
+  independently trigger the D1 fallback: N drops to 6 in a separate `packages/shared` PR, followed
+  by circuit/backend/web updates and a fresh `measure:batch` benchmark (`N = 6` has not been
+  benchmarked yet). Details in [DEVLOG](../DEVLOG.md). Everything below is written for N = 10 and
+  changes only in the slot count (6 slots, 15 pairwise comparisons, `H('cop:nroot', n0..n5)`).
 - **Circuit.** `createBatch(batchIdHash, product, weightG, lossBp, claims, certResultsHash,
   fingerprint)`. It reads the slots once (one witness call), then checks:
   1. the exporter is registered; `product <= 1`; `lossBp <= 10000`; `weightG > 0`;
@@ -120,5 +124,6 @@ replaced here.
 - Every local redeploy needs `pnpm keys:import-demo` afterwards if the demo secret files were
   created fresh.
 - `MockOriginLedger` is unchanged; `CHAIN_MODE=mock` runs the full batch flow.
-- Until the N = 6 PR lands, the real-chain `createBatch` cannot be proved on an 8 GB machine; mock
-  mode is unaffected.
+- Until the N = 6 PR lands and is benchmarked, real-chain `createBatch` requires > 10.6 GiB of
+  Docker RAM (cannot run on 8 GB machines) and takes > 105 s even warm on a 16 GB / 12 GB Docker
+  machine; mock mode is unaffected.
