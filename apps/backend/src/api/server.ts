@@ -17,6 +17,7 @@ import { smsRoutes } from './routes/sms';
 import { issuerRoutes } from './routes/issuers';
 import { certificateRoutes } from './routes/certificates';
 import { batchRoutes } from './routes/batches';
+import { alertRoutes } from './routes/alerts';
 
 export async function buildServer(config: Config, deps: Deps, logStream?: NodeJS.WritableStream) {
   const redact = ['req.headers.authorization', '*.growerPhone', '*.phone', 'req.body.phone', '*.secret', '*.salt'];
@@ -70,6 +71,7 @@ export async function buildServer(config: Config, deps: Deps, logStream?: NodeJS
   await app.register(issuerRoutes, { deps });
   await app.register(certificateRoutes, { deps });
   await app.register(batchRoutes, { deps, config });
+  await app.register(alertRoutes, { deps });
 
   return app;
 }

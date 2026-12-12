@@ -2,6 +2,7 @@ import type { Config } from '../config';
 import type { OriginLedgerPort, Ports } from '../application/ports';
 import type { KeyStore } from './keystore/key-store';
 import { CardanoAdapter } from './cardano/cardano-adapter';
+import { HttpAnomaly } from './ai/http-anomaly';
 import { MockAnomaly, MockOriginLedger, MockPublicRegistry } from './mock/mock-ports';
 import { FileDocumentStore } from './file-document-store';
 
@@ -20,10 +21,14 @@ export async function buildPorts(config: Config, keyStore?: KeyStore): Promise<P
     origin = await MidnightAdapter.fromConfig(config, keyStore);
   }
 
+  const anomaly = config.AI_MODE === 'real'
+    ? new HttpAnomaly(config.AI_URL, config.AI_TIMEOUT_MS)
+    : new MockAnomaly();
+
   return {
     origin,
     registry,
-    anomaly: new MockAnomaly(),
+    anomaly,
     documents: new FileDocumentStore(config.STORAGE_DIR),
   };
 }

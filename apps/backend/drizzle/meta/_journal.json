@@ -43,6 +43,13 @@
       "when": 1797084562283,
       "tag": "0005_wandering_purple_man",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797092810706,
+      "tag": "0006_mysterious_proudstar",
+      "breakpoints": true
     }
   ]
 }

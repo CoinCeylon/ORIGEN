@@ -19,8 +19,13 @@ export async function registerProducer(deps: Deps, issuerId: string, req: Regist
     throw new DomainError('DUPLICATE', `Producer ${req.producerCode} already exists`);
   }
 
-  // 1. AI sanity check on claimed capacity. Flagged claims need a written override.
-  const aiCheck = await deps.ports.anomaly.checkCapacity(req);
+  // 1. AI sanity check on claimed capacity (strict non-PII fields only). Flagged claims need a written override.
+  const aiCheck = await deps.ports.anomaly.checkCapacity({
+    product: req.product,
+    districtId: req.districtId,
+    landSizeAcres: req.landSizeAcres,
+    claimedCapacityKg: req.claimedCapacityKg,
+  });
   if (!aiCheck.ok && !req.overrideReason) {
     throw new DomainError('AI_REVIEW_REQUIRED', aiCheck.reasons.join('; '));
   }

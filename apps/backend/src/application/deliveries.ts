@@ -1,4 +1,4 @@
-import { RULEBOOKS, type ProposeDeliveryRequest } from '@cop/shared';
+import { ProposeDeliveryResponse, RULEBOOKS, type ProposeDeliveryRequest } from '@cop/shared';
 import { DomainError } from '../domain/errors';
 import { assertWithinCapacity, remainingBp } from '../domain/capacity';
 import * as cm from '@cop/origin/commitments';
@@ -6,6 +6,9 @@ import { randomHex32 } from '../infrastructure/hashing';
 import { collectorSecret, growerSecretName, issuerSecret } from './compact-secrets';
 import type { Deps } from './deps';
 import { runChainWrite } from './chain-transactions';
+
+/** Minimum AI delivery anomaly score that raises an ops.alerts row (lowest rule severity is 0.55). */
+export const DELIVERY_ALERT_THRESHOLD = 0.5;
 
 /** Flow 13.3 step 1–2: collector proposes a delivery; grower gets an SMS. */
 export async function proposeDelivery(deps: Deps, collectorId: string, req: ProposeDeliveryRequest) {
@@ -19,12 +22,37 @@ export async function proposeDelivery(deps: Deps, collectorId: string, req: Prop
   const used = await deps.store.openGrams(producer.producerCode);
   assertWithinCapacity(used, req.grams, producer.capacityG);
 
+  // Score the delivery with non-PII fields only. AI timeouts or errors never block a delivery.
+  const priorDeliveries = (await deps.store.listProducerDeliveries(producer.producerCode)).map((d) => ({
+    deliveryKg: d.grams / 1000,
+    date: d.deliveryDate,
+  }));
+  const aiResult = await deps.ports.anomaly.scoreDelivery({
+    producerCode: producer.producerCode,
+    districtId: producer.districtId,
+    capacityKg: producer.capacityG / 1000,
+    deliveryKg: req.grams / 1000,
+    date: req.date,
+    collectorId,
+    priorDeliveries,
+  }).catch(() => ({ score: 0, flags: [], reason: 'AI unavailable' }));
+
   const delivery = await deps.store.insertDelivery({
     deliveryCode: `D-${randomHex32().slice(0, 8).toUpperCase()}`,
     producerCode: producer.producerCode, collectorId, grams: req.grams, deliveryDate: req.date,
     status: 'pending', deliverySecret: null, deliveryCommit: null, leafIndex: null,
-    midnightTx: null, failureCode: null,
+    midnightTx: null, failureCode: null, aiScore: aiResult.score, aiFlags: aiResult.flags,
   });
+
+  if (aiResult.score >= DELIVERY_ALERT_THRESHOLD) {
+    await deps.store.insertAlert({
+      type: aiResult.flags[0]?.type ?? 'delivery_anomaly',
+      targetKind: 'delivery',
+      targetId: delivery.id,
+      score: aiResult.score,
+      reason: aiResult.flags.map((f) => f.reason).join(' ') || `Delivery ${delivery.deliveryCode} flagged by AI`,
+    });
+  }
 
   await deps.store.insertSms({
     phone: producer.growerPhone, direction: 'out', deliveryId: delivery.id,
@@ -32,12 +60,13 @@ export async function proposeDelivery(deps: Deps, collectorId: string, req: Prop
       'Reply 1 to confirm, 2 to reject.',
   });
 
-  return {
+  return ProposeDeliveryResponse.parse({
     deliveryId: delivery.id,
     deliveryCode: delivery.deliveryCode,
     status: delivery.status,
     remainingPct: remainingBp(used + req.grams, producer.capacityG) / 100,
-  };
+    aiFlags: aiResult.flags,
+  });
 }
 
 /** Flow 13.3 step 3: grower replies "1" or "2" by (simulated) SMS. */
@@ -62,6 +91,13 @@ export async function handleSmsReply(deps: Deps, phone: string, body: string) {
   }
   if (answer === '2') {
     await deps.store.updateDelivery(delivery.id, { status: 'rejected', failureCode: 'GROWER_NOT_CONFIRMED' });
+    await deps.store.insertAlert({
+      type: 'grower_rejected',
+      targetKind: 'delivery',
+      targetId: delivery.id,
+      score: 1,
+      reason: `Grower rejected delivery ${delivery.deliveryCode} via SMS.`,
+    });
     await reply(`${delivery.deliveryCode} rejected. The collector has been notified.`);
     return { handled: true as const, deliveryId: delivery.id, status: 'rejected' as const };
   }
