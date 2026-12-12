@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { Grams, IsoDate, Product } from './primitives';
 import { MAX_DELIVERIES_PER_BATCH } from './rulebook';
 import { REASON_CODES, type ReasonCode } from './reason-codes';
-import { PublicClaims } from './entities';
+import { AiFlag, DeliveryStatus, PublicClaims } from './entities';
 
 /** Request bodies and response shapes shared by backend (validation) and web (typed client). */
 
@@ -25,6 +25,38 @@ export const ProposeDeliveryRequest = z.object({
   date: IsoDate,
 });
 export type ProposeDeliveryRequest = z.infer<typeof ProposeDeliveryRequest>;
+
+export const ProposeDeliveryResponse = z.object({
+  deliveryId: z.string().min(1),
+  deliveryCode: z.string().min(1).optional(),
+  status: DeliveryStatus,
+  remainingPct: z.number().min(0).max(100),
+  aiFlags: z.array(AiFlag),
+});
+export type ProposeDeliveryResponse = z.infer<typeof ProposeDeliveryResponse>;
+
+export const PriorDelivery = z.object({
+  deliveryKg: z.number().positive(),
+  date: IsoDate,
+}).strict();
+export type PriorDelivery = z.infer<typeof PriorDelivery>;
+
+export const ScoreDeliveryRequest = z.object({
+  producerCode: z.string().min(1),
+  districtId: z.number().int().min(0).max(31),
+  capacityKg: z.number().positive(),
+  deliveryKg: z.number().positive(),
+  date: IsoDate,
+  collectorId: z.string().min(1),
+  priorDeliveries: z.array(PriorDelivery),
+}).strict();
+export type ScoreDeliveryRequest = z.infer<typeof ScoreDeliveryRequest>;
+
+export const ScoreDeliveryResponse = z.object({
+  score: z.number().min(0).max(1),
+  flags: z.array(AiFlag),
+});
+export type ScoreDeliveryResponse = z.infer<typeof ScoreDeliveryResponse>;
 
 export const BatchRequest = z.object({
   batchId: z.string().min(1),
