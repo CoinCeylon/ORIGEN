@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { RULEBOOKS } from '@cop/shared';
+import * as cm from '@cop/origin/commitments';
 import { OriginProofError } from '../../application/ports';
 import type {
   AnomalyPort, ChainRecord, MidnightBatchInput, MidnightBatchRecord, DocumentStorePort, OriginLedgerPort, PublicRegistryPort, RegistryRecord, Signer,
@@ -74,15 +75,74 @@ export class MockOriginLedger implements OriginLedgerPort {
     });
   }
 
-  async createBatch({ nullifiers, ...record }: MidnightBatchInput) {
-    if (new Set(nullifiers).size !== nullifiers.length || nullifiers.some((n) => this.spent.has(n))) {
+  async createBatch(input: MidnightBatchInput) {
+    const {
+      nullifiers, slots, exporterSecret, lossBp,
+      batchIdHash, product, weightG, fingerprint, producerCount, districtsMask, smallholderCount, certResultsHash,
+    } = input;
+    if (exporterSecret.length !== 32) {
+      throw new OriginProofError('PROOF_FAILED', 'Exporter secret must be 32 bytes');
+    }
+    if (slots.length === 0 || slots.length > cm.BATCH_SLOTS || slots.length !== nullifiers.length) {
+      throw new OriginProofError('PROOF_FAILED', `Batch requires 1..${cm.BATCH_SLOTS} matching slots`);
+    }
+    const productCode = cm.PRODUCT_CODE[product as cm.ProductName];
+    if (productCode === undefined) {
+      throw new OriginProofError('WRONG_PRODUCT', `Unsupported product ${product}`);
+    }
+    if (weightG <= 0 || lossBp < 0 || lossBp > 10_000) {
+      throw new OriginProofError('PROOF_FAILED', 'Invalid batch weight or loss allowance');
+    }
+    if (this.batches.has(batchIdHash)) {
+      throw new OriginProofError('PROOF_FAILED', 'Batch ID already used');
+    }
+
+    const derivedNullifiers: string[] = [];
+    let totalGrams = 0n;
+    for (const slot of slots) {
+      const cc = cm.credCommit(slot.credential, slot.credentialSalt);
+      const pk = cm.producerKey(slot.credential.producerCode, slot.credential.periodYear);
+      const dc = cm.toHex(cm.deliveryCommit({
+        deliverySecret: slot.deliverySecret,
+        producerKey: pk,
+        credCommit: cc,
+        grams: slot.grams,
+        dayNumber: slot.dayNumber,
+        collectorKeyHash: slot.collectorKeyHash,
+      }));
+      if (!this.deliveries.includes(dc)) {
+        throw new OriginProofError('DELIVERY_UNKNOWN', 'Delivery commitment is not recorded on Midnight');
+      }
+      const rc = cm.toHex(cm.revocationCode(cc));
+      if (this.revoked.has(rc)) {
+        throw new OriginProofError('CREDENTIAL_REVOKED', 'Producer credential has been revoked');
+      }
+      if (slot.credential.product !== productCode) {
+        throw new OriginProofError('WRONG_PRODUCT', 'Slot credential product does not match batch product');
+      }
+      if (!slot.credential.giEligible) {
+        throw new OriginProofError('NOT_GI_ELIGIBLE', 'Producer credential is not GI-eligible');
+      }
+      derivedNullifiers.push(cm.toHex(cm.nullifier(slot.deliverySecret)));
+      totalGrams += slot.grams;
+    }
+
+    if (new Set(derivedNullifiers).size !== derivedNullifiers.length
+      || derivedNullifiers.some((n) => this.spent.has(n))
+      || new Set(nullifiers).size !== nullifiers.length
+      || nullifiers.some((n) => this.spent.has(n))) {
       throw new OriginProofError('DELIVERY_REUSED', 'A delivery nullifier is already spent');
     }
-    if (this.batches.has(record.batchIdHash)) throw new OriginProofError('PROOF_FAILED', 'Batch ID already used');
+    if (totalGrams * BigInt(10_000 - lossBp) < BigInt(weightG) * 10_000n) {
+      throw new OriginProofError('WEIGHT_IMBALANCE', 'Batch weight exceeds delivered inputs after loss allowance');
+    }
+
     return this.transaction('createBatch', this.latencyMs * 3, () => {
-      nullifiers.forEach((n) => this.spent.add(n));
+      derivedNullifiers.forEach((n) => this.spent.add(n));
       const txId = fakeTx('mn');
-      this.batches.set(record.batchIdHash, { ...record, txId });
+      this.batches.set(batchIdHash, {
+        batchIdHash, product, weightG, fingerprint, producerCount, districtsMask, smallholderCount, certResultsHash, txId,
+      });
       return { txId };
     });
   }

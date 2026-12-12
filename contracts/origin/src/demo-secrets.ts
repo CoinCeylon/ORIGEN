@@ -1,4 +1,4 @@
-// Demo role secrets for the local network (ADR 0002 D6, ADR 0003). Each lives in a git-ignored
+// Demo role secrets for the local network (ADR 0002 D6, ADR 0003, ADR 0005). Each lives in a git-ignored
 // file under secrets/ (mode 0600) and is never logged; only key hashes leave this module's callers.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -10,6 +10,7 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 export const DEMO_SECRET_FILES = {
   giIssuer: path.join(repoRoot, 'secrets', 'demo-gi-issuer.hex'),
   collector: path.join(repoRoot, 'secrets', 'demo-collector.hex'),
+  exporter: path.join(repoRoot, 'secrets', 'demo-exporter.hex'),
 } as const;
 export type DemoRole = keyof typeof DEMO_SECRET_FILES;
 

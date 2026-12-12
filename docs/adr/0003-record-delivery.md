@@ -101,6 +101,7 @@ do if hidden totals do not work in time.
   - `OriginLedgerPort.recordDelivery` also takes `newTotalCommit`.
   - Batch-only values (`cop:bid`, nullifier root, fingerprint) stay on the placeholder
     `infrastructure/hashing.ts` until `createBatch` (N4) defines their Compact encoding.
+    (Done in [ADR 0005](0005-create-batch.md): the placeholder is removed.)
 - Compact secrets:
   - The backend reads compact issuer secrets from `compact.issuer.<issuerId>`, falling back to
     `compact.issuer.gi`.

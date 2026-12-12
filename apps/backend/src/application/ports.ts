@@ -10,7 +10,7 @@ export type OriginProgress = { stage: OriginProgressStage; circuit: string; txId
 
 import type { CredentialFields } from '@cop/origin/commitments';
 
-/** Midnight: private origin proofs (M1). Batch calls remain unavailable until their circuit lands. */
+/** Midnight: private origin proofs (M1). */
 export interface OriginLedgerPort {
   readonly kind: 'mock' | 'real';
   close?(): Promise<void>;
@@ -36,15 +36,56 @@ export interface OriginLedgerPort {
   readonly contractAddress: string;
 }
 
-export type MidnightBatchInput = {
-  batchIdHash: string; product: string; weightG: number; fingerprint: string;
-  nullifiers: string[]; producerCount: number; districtsMask: number; smallholderCount: number;
-  certResultsHash: string;
+export type MidnightBatchSlotInput = {
+  deliverySecret: Uint8Array;
+  grams: bigint;
+  dayNumber: bigint;
+  collectorKeyHash: Uint8Array;
+  deliveryLeafIndex: number | null;
+  credential: CredentialFields;
+  credentialSalt: Uint8Array;
+  credentialLeafIndex: number | null;
 };
-export type MidnightBatchRecord = Omit<MidnightBatchInput, 'nullifiers'> & { txId: string };
+
+export type MidnightBatchInput = {
+  batchIdHash: string;
+  product: string;
+  weightG: number;
+  lossBp: number;
+  fingerprint: string;
+  nullifiers: string[];
+  producerCount: number;
+  districtsMask: number;
+  smallholderCount: number;
+  certResultsHash: string;
+  exporterSecret: Uint8Array;
+  slots: MidnightBatchSlotInput[];
+};
+
+export type MidnightBatchRecord = {
+  batchIdHash: string;
+  product: string;
+  weightG: number;
+  fingerprint: string;
+  producerCount: number;
+  districtsMask: number;
+  smallholderCount: number;
+  certResultsHash: string;
+  txId?: string;
+};
+
+/** Circuit failure reason codes mapped by ADR 0005 D7. */
+export type OriginProofErrorCode =
+  | 'DELIVERY_REUSED'
+  | 'WEIGHT_IMBALANCE'
+  | 'WRONG_PRODUCT'
+  | 'CREDENTIAL_REVOKED'
+  | 'NOT_GI_ELIGIBLE'
+  | 'DELIVERY_UNKNOWN'
+  | 'PROOF_FAILED';
 
 export class OriginProofError extends Error {
-  constructor(public readonly code: 'DELIVERY_REUSED' | 'PROOF_FAILED', message: string) {
+  constructor(public readonly code: OriginProofErrorCode, message: string) {
     super(message);
   }
 }

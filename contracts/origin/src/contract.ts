@@ -6,7 +6,7 @@ import { Contract } from '../managed/origin/contract/index.js';
 import { witnesses, type OriginPrivateState } from './witnesses.js';
 
 export { Contract, ledger, pureCircuits } from '../managed/origin/contract/index.js';
-export type { Ledger, BatchRecord } from '../managed/origin/contract/index.js';
+export type { Ledger, BatchRecord, BatchSlot } from '../managed/origin/contract/index.js';
 
 export const zkConfigPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'managed', 'origin');
 
