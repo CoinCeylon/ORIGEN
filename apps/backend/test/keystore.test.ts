@@ -8,6 +8,8 @@ import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { decryptValue, encryptValue } from '../src/infrastructure/keystore/crypto';
 import { createMemoryKeyStore, EncryptedFileKeyStore, initialiseKeyStore, KeyStoreAlreadyExistsError } from '../src/infrastructure/keystore/key-store';
+import { importDemoCompactSecrets } from '../src/infrastructure/keystore/demo-import';
+import { collectorKeyHash, exporterKeyHash, randomSalt, toHex } from '@cop/origin/commitments';
 import { MIGRATIONS_DIR, migrateLegacySecrets } from '../src/infrastructure/db/client';
 import { DrizzleStore, type Db } from '../src/infrastructure/db/drizzle-store';
 import * as schema from '../src/infrastructure/db/schema';
@@ -129,4 +131,25 @@ describe('encrypted key store', () => {
       await pg.close();
     }
   }, 20_000);
+});
+
+describe('demo Compact secret import (ADR 0005)', () => {
+  it('sets compact.collector and compact.exporter and returns only public key hashes', async () => {
+    const store = await createMemoryKeyStore();
+    const collector = randomSalt();
+    const exporter = randomSalt();
+    const out = await importDemoCompactSecrets(store, { collector, exporter });
+    expect(store.get('compact.collector')).toBe(toHex(collector));
+    expect(store.get('compact.exporter')).toBe(toHex(exporter));
+    expect(out).toEqual({ 'compact.collector': toHex(collectorKeyHash(collector)), 'compact.exporter': toHex(exporterKeyHash(exporter)) });
+    expect(JSON.stringify(out)).not.toContain(toHex(collector));
+    expect(JSON.stringify(out)).not.toContain(toHex(exporter));
+  });
+
+  it('rejects a secret that is not 32 bytes and leaves the store unchanged', async () => {
+    const store = await createMemoryKeyStore();
+    const before = store.get('compact.exporter');
+    await expect(importDemoCompactSecrets(store, { collector: randomSalt(), exporter: new Uint8Array(31) })).rejects.toThrow(/32 bytes/);
+    expect(store.get('compact.exporter')).toBe(before);
+  });
 });

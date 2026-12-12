@@ -9,6 +9,7 @@
 // (created with mode 0600 on first deploy, reused afterwards). It is never printed; only its
 // public key hash is registered and written to the deployment record.
 // Demo collector (ADR 0003): same pattern, secret in secrets/demo-collector.hex (src/demo-secrets.ts).
+// Demo exporter (ADR 0005): same pattern, secret in secrets/demo-exporter.hex.
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,7 +22,7 @@ import { buildWallet, syncWallet, toEnvironment } from '../src/wallet.js';
 import { buildProviders } from '../src/providers.js';
 import { CompiledOriginContract, ledger, pureCircuits, zkConfigPath } from '../src/contract.js';
 import { emptyPrivateState } from '../src/witnesses.js';
-import { collectorKeyHash, issuerKeyHash } from '../src/commitments.js';
+import { collectorKeyHash, exporterKeyHash, issuerKeyHash } from '../src/commitments.js';
 import { loadOrCreateDemoSecret, parseSecret, type DemoRole } from '../src/demo-secrets.js';
 
 // GraphQL subscriptions in Node need a global WebSocket.
@@ -107,6 +108,18 @@ try {
   });
   logger.info(`registerCollector finalized in ${seconds(t)}`);
 
+  const demoExporterKeyHash = exporterKeyHash(await demoSecret('exporter'));
+  t = performance.now();
+  logger.info('Registering the demo exporter (proving + submit)...');
+  await submitCallTx(providers, {
+    compiledContract: CompiledOriginContract,
+    contractAddress,
+    privateStateId: PRIVATE_STATE_ID,
+    circuitId: 'registerExporter',
+    args: [demoExporterKeyHash],
+  });
+  logger.info(`registerExporter finalized in ${seconds(t)}`);
+
   // Call-scoped private state: drop the admin secret now that the admin calls are done.
   await providers.privateStateProvider.forContract(contractAddress).set(PRIVATE_STATE_ID, emptyPrivateState);
 
@@ -117,6 +130,8 @@ try {
   if (Buffer.compare(state.adminKeyHash, adminKeyHash) !== 0) throw new Error('adminKeyHash on chain does not match');
   if (!state.issuerKeys.member(giIssuerKeyHash)) throw new Error('demo GI issuer is not registered on chain');
   if (!state.collectorKeys.member(demoCollectorKeyHash)) throw new Error('demo collector is not registered on chain');
+  if (!state.exporterKeys.member(demoExporterKeyHash)) throw new Error('demo exporter is not registered on chain');
+  logger.info('Confirmed on chain: demo exporter is in exporterKeys');
 
   const outDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'deployments');
   const outFile = path.join(outDir, `${config.networkId}.json`);
@@ -128,6 +143,7 @@ try {
     currentYear: Number(state.currentYear),
     demoGiIssuerKeyHash: Buffer.from(giIssuerKeyHash).toString('hex'),
     demoCollectorKeyHash: Buffer.from(demoCollectorKeyHash).toString('hex'),
+    demoExporterKeyHash: Buffer.from(demoExporterKeyHash).toString('hex'),
     compactToolchain: '0.37.0',
     deployedAt: new Date().toISOString(),
   };

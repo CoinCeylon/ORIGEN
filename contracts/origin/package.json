@@ -6,7 +6,9 @@
   "type": "module",
   "exports": {
     "./commitments": "./src/commitments.ts",
-    "./runtime": "./src/runtime.ts"
+    "./runtime": "./src/runtime.ts",
+    "./contract": "./src/contract.ts",
+    "./demo-secrets": "./src/demo-secrets.ts"
   },
   "scripts": {
     "compile": "compact compile src/origin.compact managed/origin",
@@ -16,7 +18,8 @@
     "test": "pnpm compile:fast && vitest run",
     "wait:dust": "tsx scripts/wait-for-dust.ts",
     "deploy": "pnpm compile && pnpm wait:dust && tsx scripts/deploy.ts",
-    "measure:record": "pnpm wait:dust && tsx scripts/measure-record-delivery.ts"
+    "measure:record": "pnpm wait:dust && tsx scripts/measure-record-delivery.ts",
+    "measure:batch": "pnpm wait:dust && tsx scripts/measure-create-batch.ts"
   },
   "dependencies": {
     "@midnight-ntwrk/compact-runtime": "0.22.0",
