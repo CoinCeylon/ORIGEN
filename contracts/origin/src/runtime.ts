@@ -87,7 +87,10 @@ export async function connectOriginRuntime(options: OriginRuntimeOptions): Promi
       contractAddress,
       privateStateId: PRIVATE_STATE_ID,
       initialPrivateState: emptyPrivateState,
-      circuitIds: ['registerIssuer', 'registerCollector', 'issueCredential', 'revokeCredential', 'recordDelivery'],
+      circuitIds: [
+        'registerIssuer', 'registerCollector', 'registerExporter',
+        'issueCredential', 'revokeCredential', 'recordDelivery', 'createBatch',
+      ],
     });
     const stateStore = providers.privateStateProvider.forContract(contractAddress);
 

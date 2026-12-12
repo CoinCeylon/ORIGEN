@@ -2,14 +2,15 @@ import { payloadHash, signHash } from '@cop/crypto';
 import { Product, RULEBOOKS, overallResult, type BatchRequest, type CheckResult, type PublicClaims } from '@cop/shared';
 import { assertTransition, computeClaims, originPreChecks, type BatchInput } from '../domain/batch-rules';
 import { DomainError } from '../domain/errors';
-import { fromHex, nullifier, toHex } from '@cop/origin/commitments';
+import * as cm from '@cop/origin/commitments';
 import { batchRecord } from '../infrastructure/cardano/records';
 import { batchClaims, batchFingerprintHex, batchIdHashHex } from '../infrastructure/hashing';
 import { verifyCertificates } from './certificates';
+import { collectorSecret, exporterSecret, issuerSecret } from './compact-secrets';
 import type { Deps } from './deps';
 import { ensureExporter } from './exporters';
-import { OriginProofError } from './ports';
-import type { BatchRow } from './store';
+import { OriginProofError, type MidnightBatchSlotInput } from './ports';
+import type { BatchRow, DeliveryRow, ProducerRow } from './store';
 import { runChainWrite } from './chain-transactions';
 
 /** Hex of H('cop:bid', encodeBatchId(batchId)): the batch's key on Midnight (ADR 0005). */
@@ -44,9 +45,11 @@ export async function createBatchDraft(deps: Deps, exporterId: string, req: Batc
   return { batchId: req.batchId, status: 'draft' as const };
 }
 
-/** Private view of each delivery in the batch, for the pre-checks and the claims. */
-async function loadInputs(deps: Deps, batch: BatchRow): Promise<(BatchInput & { deliverySecret: string | null })[]> {
-  const out = [];
+type LoadedBatchInput = BatchInput & { delivery: DeliveryRow; producer: ProducerRow };
+
+/** Private view of each delivery in the batch, in slot order 0..k-1, for pre-checks, claims and circuit openings (ADR 0005 D5). */
+async function loadInputs(deps: Deps, batch: BatchRow): Promise<LoadedBatchInput[]> {
+  const out: LoadedBatchInput[] = [];
   for (const link of await deps.store.batchLinks(batch.id)) {
     const d = await deps.store.findDelivery(link.deliveryId);
     const p = d ? await deps.store.findProducer(d.producerCode) : null;
@@ -55,10 +58,42 @@ async function loadInputs(deps: Deps, batch: BatchRow): Promise<(BatchInput & { 
       deliveryId: d.id, ownedByExporter: (await deps.store.purchaser(d.id)) === batch.exporterId, status: d.status,
       usedInOtherBatch: (await deps.store.batchOfDelivery(d.id)) !== batch.id, grams: d.grams, product: p.product,
       producerKey: p.producerKey, districtId: p.districtId, giEligible: p.giEligible, smallholder: p.smallholder,
-      revoked: p.revoked, deliverySecret: d.deliverySecret,
+      revoked: p.revoked, delivery: d, producer: p,
     });
   }
   return out;
+}
+
+/** Build the circuit slot openings from collector.deliveries + issuer.producers (ADR 0005 D5). */
+function buildBatchSlots(deps: Deps, inputs: LoadedBatchInput[]): MidnightBatchSlotInput[] {
+  return inputs.map(({ delivery: d, producer: p }) => {
+    if (!d.deliverySecret) throw new DomainError('DELIVERY_UNKNOWN', `Delivery ${d.id} was never recorded`);
+    const product = cm.PRODUCT_CODE[p.product as cm.ProductName];
+    if (product === undefined) throw new OriginProofError('WRONG_PRODUCT', `Unsupported product ${p.product}`);
+    const issuerSk = issuerSecret(deps, p.issuerId);
+    const collectorSk = collectorSecret(deps, d.collectorId);
+    const credential: cm.CredentialFields = {
+      producerCode: cm.encodeProducerCode(p.producerCode),
+      product,
+      districtId: BigInt(p.districtId),
+      capacityG: BigInt(p.capacityG),
+      giEligible: p.giEligible,
+      smallholder: p.smallholder,
+      periodYear: BigInt(p.periodYear),
+      issuerKeyHash: cm.issuerKeyHash(issuerSk),
+      growerPk: cm.fromHex(p.growerPk, 'growerPk'),
+    };
+    return {
+      deliverySecret: cm.fromHex(d.deliverySecret, 'deliverySecret'),
+      grams: BigInt(d.grams),
+      dayNumber: cm.dayNumber(d.deliveryDate),
+      collectorKeyHash: cm.collectorKeyHash(collectorSk),
+      deliveryLeafIndex: d.leafIndex,
+      credential,
+      credentialSalt: cm.fromHex(p.credSalt, 'credSalt'),
+      credentialLeafIndex: p.leafIndex,
+    };
+  });
 }
 
 /** Flow 13.5 step 2: validate (fast, readable errors), then hand over to the proving job. */
@@ -97,14 +132,15 @@ export async function proveAndPublish(deps: Deps, batchId: string) {
 
   // --- Midnight: createBatch -------------------------------------------------
   // Nullifiers in slot order (batchLinks is ordered by slot); the root pads them to BATCH_SLOTS.
-  const nullifiers = inputs.map((d) => {
-    if (!d.deliverySecret) throw new DomainError('DELIVERY_UNKNOWN', `Delivery ${d.deliveryId} was never recorded`);
-    return toHex(nullifier(fromHex(d.deliverySecret, 'deliverySecret')));
+  const nullifiers = inputs.map(({ delivery: d }) => {
+    if (!d.deliverySecret) throw new DomainError('DELIVERY_UNKNOWN', `Delivery ${d.id} was never recorded`);
+    return cm.toHex(cm.nullifier(cm.fromHex(d.deliverySecret, 'deliverySecret')));
   });
   let midnightTx: string;
   let fingerprint: string;
   try {
     if (!batch.certResultsHash) throw new Error('Batch reached proving without a certResultsHash');
+    const slots = buildBatchSlots(deps, inputs);
     const circuitClaims = batchClaims(inputs);
     fingerprint = batchFingerprintHex({
       batchIdHash: batch.batchIdHash, product: batch.product, weightG: batch.weightG, claims: circuitClaims,
@@ -113,9 +149,11 @@ export async function proveAndPublish(deps: Deps, batchId: string) {
     ({ txId: midnightTx } = await runChainWrite(deps, {
       chain: 'midnight', kind: 'createBatch', idempotencyKey: `batch:${batch.id}:midnight`,
     }, () => deps.ports.origin.createBatch({
-      batchIdHash: batch.batchIdHash, product: batch.product, weightG: batch.weightG, fingerprint, nullifiers,
+      batchIdHash: batch.batchIdHash, product: batch.product, weightG: batch.weightG, lossBp: batch.lossBp,
+      fingerprint, nullifiers,
       producerCount: Number(circuitClaims.producerCount), districtsMask: Number(circuitClaims.districtsMask),
       smallholderCount: Number(circuitClaims.smallholderCount), certResultsHash: batch.certResultsHash ?? '',
+      exporterSecret: exporterSecret(deps, batch.exporterId), slots,
     })));
   } catch (err) {
     const code = err instanceof OriginProofError ? err.code : 'PROOF_FAILED';

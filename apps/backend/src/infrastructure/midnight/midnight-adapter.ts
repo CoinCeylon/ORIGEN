@@ -4,10 +4,12 @@ import { fileURLToPath } from 'node:url';
 import type { KeyStore } from '../keystore/key-store';
 import type { Config } from '../../config';
 import {
-  adminKeyHash, collectorKeyHash, credCommit as makeCredentialCommit, fromHex, issuerKeyHash, toHex,
-  type CredentialFields,
+  BATCH_SLOTS, PRODUCT_CODE, adminKeyHash, collectorKeyHash, credCommit as makeCredentialCommit,
+  deliveryCommit as makeDeliveryCommit, exporterKeyHash, fromHex, issuerKeyHash, producerKey, toHex,
+  type BatchClaims, type CredentialFields, type ProductName,
 } from '@cop/origin/commitments';
 import { connectOriginRuntime, localAdminSecret, type OriginRuntime } from '@cop/origin/runtime';
+import type { BatchSlot } from '@cop/origin/contract';
 import type {
   MidnightBatchInput, MidnightBatchRecord, OriginLedgerPort, OriginProgress, TxRef,
 } from '../../application/ports';
@@ -32,18 +34,58 @@ async function contractAddress(config: Config): Promise<string> {
   return deployment.contractAddress;
 }
 
-function proofError(error: unknown): OriginProofError {
-  const text = error instanceof Error ? error.message.toLowerCase() : '';
-  if (/nullifier|already spent|already used|delivery reused/.test(text)) {
-    return new OriginProofError('DELIVERY_REUSED', 'This delivery has already been used');
+/** Collect error message text from an error and any nested causes. */
+function collectErrorText(error: unknown): string {
+  const parts: string[] = [];
+  const seen = new Set<unknown>();
+  let current: unknown = error;
+  while (current !== undefined && current !== null && !seen.has(current)) {
+    seen.add(current);
+    if (current instanceof Error) {
+      if (current.message) parts.push(current.message);
+      current = (current as { cause?: unknown }).cause;
+    } else if (typeof current === 'string') {
+      parts.push(current);
+      break;
+    } else {
+      break;
+    }
   }
-  if (/revoked|revocation/.test(text)) {
-    return new OriginProofError('PROOF_FAILED', 'The credential is revoked');
-  }
-  return new OriginProofError('PROOF_FAILED', 'Midnight proof failed');
+  return parts.join(' | ');
 }
 
-/** Real adapter for the existing Midnight circuits. Calls are serialized so leaf indices and
+/** Map Midnight circuit assertion messages to stable reason codes (ADR 0005 D7). */
+export function mapOriginProofError(error: unknown): OriginProofError {
+  if (error instanceof OriginProofError) return error;
+  const raw = collectErrorText(error);
+  const lower = raw.toLowerCase();
+  if (raw.includes('DELIVERY_REUSED') || /nullifier|already spent|already used|delivery reused/.test(lower)) {
+    return new OriginProofError('DELIVERY_REUSED', 'This delivery has already been used');
+  }
+  if (raw.includes('WEIGHT_IMBALANCE')) {
+    return new OriginProofError('WEIGHT_IMBALANCE', 'Batch weight exceeds delivered inputs after processing loss');
+  }
+  if (raw.includes('WRONG_PRODUCT')) {
+    return new OriginProofError('WRONG_PRODUCT', 'Batch or delivery product does not match');
+  }
+  if (raw.includes('CREDENTIAL_REVOKED') || /revoked|revocation/.test(lower)) {
+    return new OriginProofError('CREDENTIAL_REVOKED', 'A producer credential in this batch has been revoked');
+  }
+  if (raw.includes('NOT_GI_ELIGIBLE')) {
+    return new OriginProofError('NOT_GI_ELIGIBLE', 'A producer credential in this batch is not GI-eligible');
+  }
+  if (raw.includes('DELIVERY_UNKNOWN')) {
+    return new OriginProofError('DELIVERY_UNKNOWN', 'A delivery in this batch is not recorded on Midnight');
+  }
+  return new OriginProofError('PROOF_FAILED', raw || 'Midnight proof failed');
+}
+
+/** Decode the contract's zero-padded 32-byte UTF-8 product name (productBytes in origin.compact). */
+export function decodeProductBytes(bytes: Uint8Array): string {
+  return Buffer.from(bytes).toString('utf8').replace(/\0+$/, '');
+}
+
+/** Real adapter for the Midnight origin circuits. Calls are serialized so leaf indices and
  * witness paths are computed against the state immediately preceding each transaction. */
 export class MidnightAdapter implements OriginLedgerPort {
   readonly kind = 'real' as const;
@@ -51,13 +93,19 @@ export class MidnightAdapter implements OriginLedgerPort {
   private writeTail: Promise<void> = Promise.resolve();
   private readonly registeredIssuerKeys = new Set<string>();
   private readonly registeredCollectorKeys = new Set<string>();
+  private readonly registeredExporterKeys = new Set<string>();
 
   private constructor(
     private readonly runtime: OriginRuntime,
     private readonly adminSecret: Uint8Array,
-    private readonly allowAutoRegisterCollectors: boolean,
+    private readonly allowAutoRegisterLocalKeys: boolean,
   ) {
     this.contractAddress = runtime.contractAddress;
+  }
+
+  /** Construct an adapter around a pre-built runtime (used by unit tests). */
+  static fromRuntime(runtime: OriginRuntime, adminSecret: Uint8Array, allowAutoRegisterLocalKeys = true): MidnightAdapter {
+    return new MidnightAdapter(runtime, adminSecret, allowAutoRegisterLocalKeys);
   }
 
   static async fromConfig(config: Config, keyStore: KeyStore): Promise<MidnightAdapter> {
@@ -130,7 +178,7 @@ export class MidnightAdapter implements OriginLedgerPort {
     try {
       return { txId: await this.runtime.call(circuitId, privateState, args) };
     } catch (error) {
-      throw proofError(error);
+      throw mapOriginProofError(error);
     }
   }
 
@@ -186,7 +234,7 @@ export class MidnightAdapter implements OriginLedgerPort {
       const collectorHash = collectorKeyHash(input.collectorSecret);
       const collectorHashHex = toHex(collectorHash);
       if (!before.collectorKeys.member(collectorHash) && !this.registeredCollectorKeys.has(collectorHashHex)) {
-        if (!this.allowAutoRegisterCollectors) {
+        if (!this.allowAutoRegisterLocalKeys) {
           throw new OriginProofError('PROOF_FAILED', 'Collector key is not registered on Midnight');
         }
         await this.submit('registerCollector', { adminSecret: this.adminSecret }, [collectorHash]);
@@ -232,12 +280,106 @@ export class MidnightAdapter implements OriginLedgerPort {
     });
   }
 
-  async createBatch(_input: MidnightBatchInput): Promise<TxRef> {
-    throw new OriginProofError('PROOF_FAILED', 'The createBatch circuit is not in the deployed contract yet');
+  async createBatch(input: MidnightBatchInput): Promise<TxRef> {
+    return this.serialized(async () => {
+      if (input.slots.length === 0 || input.slots.length > BATCH_SLOTS) {
+        throw new OriginProofError('PROOF_FAILED', `Batch requires 1..${BATCH_SLOTS} deliveries, got ${input.slots.length}`);
+      }
+      const productCode = PRODUCT_CODE[input.product as ProductName];
+      if (productCode === undefined) {
+        throw new OriginProofError('WRONG_PRODUCT', `Unsupported product ${input.product}`);
+      }
+
+      const before = await this.runtime.readLedger();
+      const exporterHash = exporterKeyHash(input.exporterSecret);
+      const exporterHashHex = toHex(exporterHash);
+      if (!before.exporterKeys.member(exporterHash) && !this.registeredExporterKeys.has(exporterHashHex)) {
+        if (!this.allowAutoRegisterLocalKeys) {
+          throw new OriginProofError('PROOF_FAILED', 'Exporter key is not registered on Midnight');
+        }
+        await this.submit('registerExporter', { adminSecret: this.adminSecret }, [exporterHash]);
+        await this.waitForLedger((state) => state.exporterKeys.member(exporterHash) || false);
+        this.registeredExporterKeys.add(exporterHashHex);
+      }
+
+      const usedSlots: BatchSlot[] = input.slots.map((slot) => {
+        const cc = makeCredentialCommit(slot.credential, slot.credentialSalt);
+        const pk = producerKey(slot.credential.producerCode, slot.credential.periodYear);
+        const dc = makeDeliveryCommit({
+          deliverySecret: slot.deliverySecret,
+          producerKey: pk,
+          credCommit: cc,
+          grams: slot.grams,
+          dayNumber: slot.dayNumber,
+          collectorKeyHash: slot.collectorKeyHash,
+        });
+        const deliveryPath = before.deliveries.findPathForLeaf(dc);
+        if (!deliveryPath) {
+          throw new OriginProofError('DELIVERY_UNKNOWN', 'Delivery commitment is not on Midnight');
+        }
+        const credentialPath = before.credentials.findPathForLeaf(cc);
+        if (!credentialPath) {
+          throw new OriginProofError('PROOF_FAILED', 'Credential commitment is not on Midnight');
+        }
+        return {
+          used: true,
+          deliverySecret: slot.deliverySecret,
+          grams: slot.grams,
+          day: slot.dayNumber,
+          collectorKeyHash: slot.collectorKeyHash,
+          deliveryPath,
+          credential: slot.credential,
+          credentialSalt: slot.credentialSalt,
+          credentialPath,
+        };
+      });
+
+      // Pad unused slots up to BATCH_SLOTS with used = false (design §7.3, ADR 0005 D1).
+      const batchSlots: BatchSlot[] = [
+        ...usedSlots,
+        ...Array.from({ length: BATCH_SLOTS - usedSlots.length }, () => ({ ...usedSlots[0]!, used: false })),
+      ];
+
+      const batchIdHashBytes = fromHex(input.batchIdHash, 'batchIdHash');
+      const claims: BatchClaims = {
+        producerCount: BigInt(input.producerCount),
+        districtsMask: BigInt(input.districtsMask),
+        smallholderCount: BigInt(input.smallholderCount),
+      };
+
+      // runtime.call sets call-scoped private state before invoking the circuit and clears it in finally.
+      const tx = await this.submit('createBatch', {
+        exporterSecret: input.exporterSecret,
+        batchSlots,
+      }, [
+        batchIdHashBytes,
+        productCode,
+        BigInt(input.weightG),
+        BigInt(input.lossBp),
+        claims,
+        fromHex(input.certResultsHash, 'certResultsHash'),
+        fromHex(input.fingerprint, 'fingerprint'),
+      ]);
+
+      await this.waitForLedger((state) => state.batches.member(batchIdHashBytes) || false);
+      return tx;
+    });
   }
 
-  async readBatch(_batchIdHash: string): Promise<MidnightBatchRecord | null> {
-    // The circuit that writes this map is N1/N3 and is not in the deployed contract yet.
-    return null;
+  async readBatch(batchIdHash: string): Promise<MidnightBatchRecord | null> {
+    const key = fromHex(batchIdHash, 'batchIdHash');
+    const state = await this.runtime.readLedger();
+    if (!state.batches.member(key)) return null;
+    const rec = state.batches.lookup(key);
+    return {
+      batchIdHash,
+      product: decodeProductBytes(rec.product),
+      weightG: Number(rec.weightG),
+      fingerprint: toHex(rec.fingerprint),
+      producerCount: Number(rec.producerCount),
+      districtsMask: Number(rec.districtsMask),
+      smallholderCount: Number(rec.smallholderCount),
+      certResultsHash: toHex(rec.certResultsHash),
+    };
   }
 }
