@@ -10,7 +10,7 @@ import { api } from '@/lib/api';
 import { zodFormErrors } from '@/lib/forms';
 import { RoleGate } from '@/components/RoleGate';
 import { QrCard } from '@/components/QrCard';
-import { Badge, Button, Card, ErrorText, Field, Input, LinkButton, Select, Tx } from '@/components/ui';
+import { Badge, Button, Card, EmptyState, ErrorText, Field, Input, LinkButton, LoadingState, Select, Tx } from '@/components/ui';
 
 type FormIn = z.input<typeof RegisterProducerRequest>;
 
@@ -105,37 +105,44 @@ export default function GiIssuerPage() {
         </div>
 
         <Card title="Registered growers">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="text-left text-xs uppercase text-stone-500">
-                <tr><th className="py-2">Code</th><th>District</th><th>Land</th><th>Capacity</th><th>Smallholder</th><th>Midnight</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr>
-              </thead>
-              <tbody className="divide-y divide-stone-100">
-                {producers.data?.map((p) => (
-                  <tr key={p.producerCode}>
-                    <td className="py-2 font-mono">{p.producerCode}</td>
-                    <td>{district(p.districtId)}</td>
-                    <td>{p.landSizeAcres} ac</td>
-                    <td>{p.capacityKg} kg</td>
-                    <td>{p.smallholder ? 'Yes' : 'No'}</td>
-                    <td><Tx id={p.midnightTx} /></td>
-                    <td><Badge value={p.revoked ? 'revoked' : 'active'} /></td>
-                    <td className="space-x-2 whitespace-nowrap text-right">
-                      <Link href={`/sms/${encodeURIComponent(p.growerPhone)}`} className="rounded text-xs text-bark-600 underline">phone</Link>
-                      {!p.revoked && (
-                        <LinkButton tone="danger" disabled={revoke.isPending} onClick={() => revoke.mutate(p.producerCode)} aria-label={`Revoke ${p.producerCode}`}>
-                          revoke
-                        </LinkButton>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {producers.data?.length === 0 && <p className="py-6 text-center text-sm text-stone-500">No growers yet.</p>}
-          </div>
+          {producers.isLoading ? (
+            <LoadingState label="Loading registered growers…" />
+          ) : producers.error ? (
+            <ErrorText error={producers.error} />
+          ) : producers.data && producers.data.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="text-left text-xs uppercase text-stone-500">
+                  <tr><th className="py-2">Code</th><th>District</th><th>Land</th><th>Capacity</th><th>Smallholder</th><th>Midnight</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100">
+                  {producers.data.map((p) => (
+                    <tr key={p.producerCode} data-testid={`producer-row-${p.producerCode}`}>
+                      <td className="py-2 font-mono">{p.producerCode}</td>
+                      <td>{district(p.districtId)}</td>
+                      <td>{p.landSizeAcres} ac</td>
+                      <td>{p.capacityKg} kg</td>
+                      <td>{p.smallholder ? 'Yes' : 'No'}</td>
+                      <td><Tx id={p.midnightTx} /></td>
+                      <td><Badge value={p.revoked ? 'revoked' : 'active'} /></td>
+                      <td className="space-x-2 whitespace-nowrap text-right">
+                        <Link data-testid={`producer-phone-${p.producerCode}`} href={`/sms/${encodeURIComponent(p.growerPhone)}`} className="rounded text-xs text-bark-600 underline">phone</Link>
+                        {!p.revoked && (
+                          <LinkButton data-testid={`producer-revoke-${p.producerCode}`} tone="danger" disabled={revoke.isPending} onClick={() => revoke.mutate(p.producerCode)} aria-label={`Revoke ${p.producerCode}`}>
+                            revoke
+                          </LinkButton>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <EmptyState message="No growers yet. Register a grower on the left to issue their credential." />
+          )}
           <p className="mt-3 text-xs text-stone-500">QR cards are printed at registration. Reprinting from this list needs the card nonce from the backend (follow-up).</p>
-          <ErrorText error={producers.error ?? revoke.error} />
+          <ErrorText error={revoke.error ?? rulebook.error} />
         </Card>
       </div>
 

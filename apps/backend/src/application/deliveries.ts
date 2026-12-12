@@ -3,8 +3,9 @@ import { DomainError } from '../domain/errors';
 import { assertWithinCapacity, remainingBp } from '../domain/capacity';
 import * as cm from '@cop/origin/commitments';
 import { randomHex32 } from '../infrastructure/hashing';
-import { collectorSecret, growerSecretName } from './compact-secrets';
+import { collectorSecret, growerSecretName, issuerSecret } from './compact-secrets';
 import type { Deps } from './deps';
+import { runChainWrite } from './chain-transactions';
 
 /** Flow 13.3 step 1–2: collector proposes a delivery; grower gets an SMS. */
 export async function proposeDelivery(deps: Deps, collectorId: string, req: ProposeDeliveryRequest) {
@@ -91,16 +92,38 @@ export async function recordDeliveryOnChain(deps: Deps, deliveryId: string) {
   const newTotalG = total.totalG + delivery.grams;
   const newSalt = cm.randomSalt();
   const newTotalCommit = cm.toHex(cm.totalCommit(pk, BigInt(newTotalG), newSalt));
+  const collectorSk = collectorSecret(deps, delivery.collectorId);
+  const growerSk = cm.fromHex(deps.keyStore.get(growerSecretName(producer.producerCode)), 'growerSecret');
+  const credentialSalt = cm.fromHex(producer.credSalt, 'credentialSalt');
+  const totalSalt = cm.fromHex(total.totalSalt, 'totalSalt');
+  const issuerSk = issuerSecret(deps, producer.issuerId);
+  const product = cm.PRODUCT_CODE[producer.product as cm.ProductName];
+  if (product === undefined) throw new DomainError('BAD_STATE', `Unsupported product ${producer.product}`);
+  const credential: cm.CredentialFields = {
+    producerCode: cm.encodeProducerCode(producer.producerCode), product,
+    districtId: BigInt(producer.districtId), capacityG: BigInt(producer.capacityG),
+    giEligible: producer.giEligible, smallholder: producer.smallholder,
+    periodYear: BigInt(producer.periodYear), issuerKeyHash: cm.issuerKeyHash(issuerSk),
+    growerPk: cm.fromHex(producer.growerPk, 'growerPk'),
+  };
+  const deliveryDay = cm.dayNumber(delivery.deliveryDate);
   const deliveryCommit = cm.toHex(cm.deliveryCommit({
     deliverySecret,
     producerKey: pk,
     credCommit: cm.fromHex(producer.credCommit, 'credCommit'),
     grams: BigInt(delivery.grams),
-    dayNumber: cm.dayNumber(delivery.deliveryDate),
-    collectorKeyHash: cm.collectorKeyHash(collectorSecret(deps, delivery.collectorId)),
+    dayNumber: deliveryDay,
+    collectorKeyHash: cm.collectorKeyHash(collectorSk),
   }));
 
-  const tx = await deps.ports.origin.recordDelivery({ deliveryCommit, producerKey: producer.producerKey, newTotalCommit });
+  const tx = await runChainWrite(deps, {
+    chain: 'midnight', kind: 'recordDelivery', idempotencyKey: `delivery:${delivery.id}:midnight`,
+  }, () => deps.ports.origin.recordDelivery({
+    deliveryCommit, producerKey: producer.producerKey, newTotalCommit,
+    collectorSecret: collectorSk, growerSecret: growerSk, credential, credentialSalt,
+    oldTotal: BigInt(total.totalG), totalSalt, newTotalSalt: newSalt,
+    grams: BigInt(delivery.grams), dayNumber: deliveryDay, deliverySecret,
+  }));
 
   await deps.store.saveTotal({
     producerCode: producer.producerCode, totalG: newTotalG, totalSalt: cm.toHex(newSalt), totalCommit: newTotalCommit,

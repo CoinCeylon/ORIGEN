@@ -91,6 +91,21 @@ export const smsMessages = ops.table('sms_messages', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** Idempotency ledger for every chain write. Result contains only adapter response fields (tx id/index). */
+export const chainTxs = ops.table('chain_txs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  chain: text('chain', { enum: ['midnight', 'cardano'] }).notNull(),
+  kind: text('kind').notNull(),
+  idempotencyKey: text('idempotency_key').notNull().unique(),
+  status: text('status', { enum: ['submitted', 'confirmed', 'failed'] }).notNull(),
+  txHash: text('tx_hash'),
+  attempts: integer('attempts').notNull().default(0),
+  lastError: text('last_error'),
+  result: jsonb('result'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 /** Simulated issuers. Public key is published on Cardano (iss.reg). */
 export const issuers = issuer.table('issuers', {
   id: text('id').primaryKey(),

@@ -5,13 +5,31 @@
  */
 
 export type TxRef = { txId: string };
+export type OriginProgressStage = 'proving' | 'submitted' | 'finalized';
+export type OriginProgress = { stage: OriginProgressStage; circuit: string; txId?: string };
 
-/** Midnight: private origin proofs (M1). Methods grow as S3–S5 need them. */
+import type { CredentialFields } from '@cop/origin/commitments';
+
+/** Midnight: private origin proofs (M1). Batch calls remain unavailable until their circuit lands. */
 export interface OriginLedgerPort {
   readonly kind: 'mock' | 'real';
-  issueCredential(input: { credCommit: string; producerKey: string }): Promise<TxRef & { leafIndex: number }>;
-  recordDelivery(input: { deliveryCommit: string; producerKey: string; newTotalCommit: string }): Promise<TxRef & { leafIndex: number }>;
-  revokeCredential(input: { revocationCode: string }): Promise<TxRef>;
+  close?(): Promise<void>;
+  onProgress?(listener: (event: OriginProgress) => void): () => void;
+  /** Register a GI issuer secret's public key hash using the contract admin key. Null means already registered. */
+  registerKey(input: { issuerSecret: Uint8Array }): Promise<TxRef | null>;
+  issueCredential(input: {
+    credCommit: string; producerKey: string; initTotalCommit: string;
+    issuerSecret: Uint8Array; credential: CredentialFields; credentialSalt: Uint8Array; totalSalt: Uint8Array;
+  }): Promise<TxRef & { leafIndex: number }>;
+  recordDelivery(input: {
+    deliveryCommit: string; producerKey: string; newTotalCommit: string;
+    collectorSecret: Uint8Array; growerSecret: Uint8Array; credential: CredentialFields;
+    credentialSalt: Uint8Array; oldTotal: bigint; totalSalt: Uint8Array;
+    newTotalSalt: Uint8Array; grams: bigint; dayNumber: bigint; deliverySecret: Uint8Array;
+  }): Promise<TxRef & { leafIndex: number }>;
+  revokeCredential(input: {
+    revocationCode: string; issuerSecret: Uint8Array; credential: CredentialFields; credentialSalt: Uint8Array;
+  }): Promise<TxRef>;
   /** Fails (throws OriginProofError) if a nullifier was already spent — the circuit's reuse guard. */
   createBatch(input: MidnightBatchInput): Promise<TxRef>;
   readBatch(batchIdHash: string): Promise<MidnightBatchRecord | null>;
@@ -41,9 +59,13 @@ export type ChainRecord = { txId: string; signer: Signer; seq: number; record: R
 /** Cardano: public registry, certificate fingerprints, batch certificates (M2). Metadata label 20261. */
 export interface PublicRegistryPort {
   readonly kind: 'mock' | 'real';
-  publish(record: RegistryRecord, signer: Signer): Promise<TxRef>;
+  publish(record: RegistryRecord, signer: Signer, onSubmitted?: (txId: string) => Promise<void>): Promise<TxRef>;
+  /** Wait for a submitted transaction to become visible to the provider. */
+  waitForConfirmation(txId: string): Promise<void>;
   /** All records of one type, oldest first (seq = chain order). */
   list(t: string): Promise<ChainRecord[]>;
+  /** Read the requested record types from the provider, bypassing any registry snapshot cache. */
+  fetchFresh(types: string[]): Promise<ChainRecord[]>;
 }
 
 /** Where certificate PDFs live (./storage locally). */

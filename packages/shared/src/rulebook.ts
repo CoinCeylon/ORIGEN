@@ -46,5 +46,7 @@ export const Rulebook = z.object({
   aiYieldRefKgPerAcre: z.array(
     z.object({ district: z.number().int(), low: z.number().positive(), high: z.number().positive() }),
   ),
+  /** Optional harvest months (1 = January .. 12 = December) for seasonal AI checks. */
+  harvestMonths: z.array(z.number().int().min(1).max(12)).optional(),
 });
 export type Rulebook = z.infer<typeof Rulebook>;

@@ -4,6 +4,7 @@ import type { CreateIssuerRequest } from '@cop/shared';
 import { DomainError } from '../domain/errors';
 import type { Deps } from './deps';
 import { issuerSecret } from './compact-secrets';
+import { runChainWrite } from './chain-transactions';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -30,10 +31,17 @@ export async function createIssuer(deps: Deps, req: CreateIssuerRequest) {
   const compactSecret = !deps.keyStore.has(`compact.issuer.${req.issuerId}`) && deps.keyStore.has(roleSecret)
     ? fromHex(deps.keyStore.get(roleSecret), roleSecret)
     : issuerSecret(deps, req.issuerId);
-  const tx = await deps.ports.registry.publish({
+  // A real Midnight contract only accepts credentials from registered issuer keys.
+  // registerKey is idempotent in both the real adapter and mock port.
+  if (req.role === 'gi') await runChainWrite(deps, {
+    chain: 'midnight', kind: 'registerIssuerKey', idempotencyKey: `issuer:${req.issuerId}:midnight`,
+  }, () => deps.ports.origin.registerKey({ issuerSecret: compactSecret }));
+  const tx = await runChainWrite(deps, {
+    chain: 'cardano', kind: 'registerIssuer', idempotencyKey: `issuer:${req.issuerId}:cardano`,
+  }, (onSubmitted) => deps.ports.registry.publish({
     v: 1, t: 'iss.reg', sim: true, id: req.issuerId, role: req.role, prod: req.product, name: req.name, pk: keys.publicKey,
     kh: toHex(issuerKeyHash(compactSecret)),
-  }, 'admin');
+  }, 'admin', onSubmitted));
   await deps.store.insertIssuer({
     id: req.issuerId, role: req.role, product: req.product, name: req.name,
     ed25519Pk: keys.publicKey, status: 'active', cardanoTx: tx.txId,
@@ -44,9 +52,11 @@ export async function createIssuer(deps: Deps, req: CreateIssuerRequest) {
 /** Admin suspends or reactivates an issuer (iss.st). */
 export async function setIssuerStatus(deps: Deps, issuerId: string, status: 'active' | 'suspended') {
   if (!(await deps.store.findIssuer(issuerId))) throw new DomainError('NOT_FOUND', `Unknown issuer ${issuerId}`);
-  const tx = await deps.ports.registry.publish(
-    { v: 1, t: 'iss.st', sim: true, id: issuerId, st: status, d: today() }, 'admin',
-  );
+  const tx = await runChainWrite(deps, {
+    chain: 'cardano', kind: 'setIssuerStatus', idempotencyKey: `issuer:${issuerId}:status:${status}:${today()}:cardano`,
+  }, (onSubmitted) => deps.ports.registry.publish(
+    { v: 1, t: 'iss.st', sim: true, id: issuerId, st: status, d: today() }, 'admin', onSubmitted,
+  ));
   await deps.store.updateIssuer(issuerId, { status });
   return { cardanoTx: tx.txId };
 }

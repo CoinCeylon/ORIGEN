@@ -1,10 +1,10 @@
 'use client';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'next/navigation';
-import type { CheckResult } from '@cop/shared';
+import { overallResult, type CheckResult, type VerifyResult } from '@cop/shared';
 import { api } from '@/lib/api';
 import { CheckRow } from '@/components/CheckRow';
-import { Card, ErrorText, TxLink } from '@/components/ui';
+import { Card, EmptyState, ErrorText, LoadingState, TxLink } from '@/components/ui';
 
 const OVERALL = {
   satisfied: { title: 'All checks passed', text: 'Origin, certificates and public record all verify.', cls: 'border-leaf-600 bg-leaf-50 text-leaf-700', icon: '✓' },
@@ -18,36 +18,59 @@ const LAYERS: { key: CheckResult['layer']; title: string }[] = [
   { key: 'batch', title: 'Public batch record' },
 ];
 
+/**
+ * Defense-in-depth UI rule (design §9.4 & §12.2): never show a green satisfied badge
+ * if any individual check is not 'valid' or if no checks were returned.
+ */
+function safeOverall(result: VerifyResult): VerifyResult['overall'] {
+  const fromChecks: VerifyResult['overall'] =
+    result.checks.length === 0 ? 'manual_review' : overallResult(result.checks);
+  if (result.overall === 'not_satisfied' || fromChecks === 'not_satisfied') return 'not_satisfied';
+  if (result.overall === 'manual_review' || fromChecks === 'manual_review') return 'manual_review';
+  return 'satisfied';
+}
+
 /** Public buyer portal. Shows only VerifyResult fields: no producers, weights per delivery or prices. */
 export default function VerifyPage() {
   const batchId = decodeURIComponent(useParams<{ batchId: string }>().batchId);
   const q = useQuery({ queryKey: ['verify', batchId], queryFn: () => api.verify(batchId) });
 
-  if (q.isLoading) return <p className="text-sm text-stone-600">Checking {batchId} live on Midnight and Cardano…</p>;
+  if (q.isLoading) {
+    return (
+      <div className="mx-auto max-w-2xl">
+        <Card><LoadingState label={`Checking ${batchId} live on Midnight and Cardano…`} /></Card>
+      </div>
+    );
+  }
   if (q.error) return <div className="mx-auto max-w-2xl"><ErrorText error={q.error} /></div>;
-  const v = q.data!;
-  const o = OVERALL[v.overall];
+  if (!q.data) return <div className="mx-auto max-w-2xl"><Card><EmptyState message={`No verification record found for ${batchId}.`} /></Card></div>;
+
+  const v = q.data;
+  const overall = safeOverall(v);
+  const o = OVERALL[overall];
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <div className={`flex items-center gap-4 rounded-xl border-2 p-5 ${o.cls}`}>
+      <div data-testid="verify-overall" data-overall={overall} className={`flex items-center gap-4 rounded-xl border-2 p-5 ${o.cls}`}>
         <span aria-hidden className="text-3xl">{o.icon}</span>
         <div>
-          <h1 className="text-xl font-semibold">{o.title}</h1>
+          <h1 data-testid="verify-overall-title" className="text-xl font-semibold">{o.title}</h1>
           <p className="text-sm">{o.text}</p>
           <p className="mt-1 text-xs opacity-75">Batch {v.batchId} · checked {new Date(v.checkedAt).toLocaleString()}</p>
         </div>
       </div>
 
-      <Card title="What this shipment proves">
-        <dl className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-5">
-          <div><dt className="text-stone-500">Weight</dt><dd className="font-medium">{(v.claims.weightG / 1000).toLocaleString()} kg</dd></div>
-          <div><dt className="text-stone-500">GI districts</dt><dd className="font-medium">{v.claims.districts.join(', ')}</dd></div>
-          <div><dt className="text-stone-500">Producers</dt><dd className="font-medium">{v.claims.producerCount}</dd></div>
-          <div><dt className="text-stone-500">Smallholders</dt><dd className="font-medium">{v.claims.smallholderShareBp / 100}%</dd></div>
-          <div><dt className="text-stone-500">GI-backed</dt><dd className="font-medium">{v.claims.giBacked ? 'Yes' : 'No'}</dd></div>
-        </dl>
-      </Card>
+      <div data-testid="verify-claims">
+        <Card title="What this shipment proves">
+          <dl className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-5">
+            <div><dt className="text-stone-500">Weight</dt><dd className="font-medium">{(v.claims.weightG / 1000).toLocaleString()} kg</dd></div>
+            <div><dt className="text-stone-500">GI districts</dt><dd className="font-medium">{v.claims.districts.length ? v.claims.districts.join(', ') : '—'}</dd></div>
+            <div><dt className="text-stone-500">Producers</dt><dd className="font-medium">{v.claims.producerCount}</dd></div>
+            <div><dt className="text-stone-500">Smallholders</dt><dd className="font-medium">{v.claims.smallholderShareBp / 100}%</dd></div>
+            <div><dt className="text-stone-500">GI-backed</dt><dd className="font-medium">{v.claims.giBacked ? 'Yes' : 'No'}</dd></div>
+          </dl>
+        </Card>
+      </div>
 
       {LAYERS.map((l) => {
         const checks = v.checks.filter((c) => c.layer === l.key);
