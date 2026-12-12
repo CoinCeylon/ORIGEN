@@ -54,7 +54,7 @@ export async function proposeDelivery(page: Page, producerCode: string, weightKg
   const status = page.getByTestId('delivery-status');
   await expect(status).toBeVisible();
   const text = (await status.textContent()) ?? '';
-  const match = text.trim().match(/^(\S+)\s+sent\./);
+  const match = text.trim().match(/([A-Za-z0-9-]+)\s+sent\./);
   if (!match?.[1]) {
     throw new Error(`Could not parse delivery code from status text: "${text}"`);
   }

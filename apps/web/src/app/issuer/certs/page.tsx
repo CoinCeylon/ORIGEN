@@ -9,7 +9,7 @@ import { api } from '@/lib/api';
 import { zodFormErrors } from '@/lib/forms';
 import { RoleGate } from '@/components/RoleGate';
 import { useSession } from '@/components/useSession';
-import { Badge, Button, Card, ErrorText, Field, Input, LinkButton, Tx } from '@/components/ui';
+import { Badge, Button, Card, EmptyState, ErrorText, Field, Input, LinkButton, LoadingState, Tx, focusRing } from '@/components/ui';
 
 /** The backend's multipart limit for the certificate PDF. */
 const MAX_PDF_BYTES = 5_000_000;
@@ -87,34 +87,45 @@ export default function CertIssuerPage() {
               <Field label="Valid until" error={errors.validUntil?.message}><Input data-testid="cert-valid-until-input" type="date" {...field('validUntil')} /></Field>
             </div>
             <Field label="Certificate PDF" hint="Optional: a demo PDF is generated if empty" error={fileError}>
-              <input data-testid="cert-file-input" type="file" accept="application/pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="text-sm" />
+              <input data-testid="cert-file-input" type="file" accept="application/pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className={`rounded text-sm ${focusRing}`} />
             </Field>
-            <Button data-testid="cert-submit" type="submit" disabled={issue.isPending} className="w-full">Sign and publish fingerprint</Button>
+            <Button data-testid="cert-submit" type="submit" disabled={issue.isPending} className="w-full">
+              {issue.isPending ? 'Publishing fingerprint…' : 'Sign and publish fingerprint'}
+            </Button>
             {issue.data && <p data-testid="cert-issue-status" role="status" className="rounded-lg bg-leaf-50 px-3 py-2 text-sm text-leaf-700">Issued {issue.data.certId}. Fingerprint on Cardano.</p>}
             <ErrorText error={issue.error} />
           </form>
         </Card>
         <Card title="Certificates issued">
-          <table className="w-full text-sm">
-            <thead className="text-left text-xs uppercase text-stone-500">
-              <tr><th className="py-2">ID</th><th>Holder</th><th>Scope</th><th>Valid</th><th>Cardano</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr>
-            </thead>
-            <tbody className="divide-y divide-stone-100">
-              {list.data?.map((c) => (
-                <tr key={c.certId} data-testid={`cert-row-${c.certId}`}>
-                  <td className="py-2 font-mono">{c.certId}</td>
-                  <td>{c.holderId}</td>
-                  <td>{c.scope.kind === 'consignment' ? c.scope.batchId : 'exporter'}</td>
-                  <td className="whitespace-nowrap text-xs">{c.validFrom} → {c.validUntil}</td>
-                  <td><Tx id={c.cardanoTx} /></td>
-                  <td><Badge value={c.status} /></td>
-                  <td>{c.status === 'active' && <LinkButton data-testid={`cert-revoke-${c.certId}`} tone="danger" disabled={status.isPending} onClick={() => status.mutate({ id: c.certId, st: 'revoked' })} aria-label={`Revoke ${c.certId}`}>revoke</LinkButton>}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {list.data?.length === 0 && <p className="py-6 text-center text-sm text-stone-500">Nothing issued yet. If issuing fails with ISSUER_UNKNOWN, run "Create demo issuers" on the home page.</p>}
-          <ErrorText error={list.error ?? status.error} />
+          {list.isLoading ? (
+            <LoadingState label="Loading certificates…" />
+          ) : list.error ? (
+            <ErrorText error={list.error} />
+          ) : list.data && list.data.length > 0 ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="text-left text-xs uppercase text-stone-500">
+                  <tr><th className="py-2">ID</th><th>Holder</th><th>Scope</th><th>Valid</th><th>Cardano</th><th>Status</th><th><span className="sr-only">Actions</span></th></tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100">
+                  {list.data.map((c) => (
+                    <tr key={c.certId} data-testid={`cert-row-${c.certId}`}>
+                      <td className="py-2 font-mono">{c.certId}</td>
+                      <td>{c.holderId}</td>
+                      <td>{c.scope.kind === 'consignment' ? c.scope.batchId : 'exporter'}</td>
+                      <td className="whitespace-nowrap text-xs">{c.validFrom} → {c.validUntil}</td>
+                      <td><Tx id={c.cardanoTx} /></td>
+                      <td><Badge value={c.status} /></td>
+                      <td>{c.status === 'active' && <LinkButton data-testid={`cert-revoke-${c.certId}`} tone="danger" disabled={status.isPending} onClick={() => status.mutate({ id: c.certId, st: 'revoked' })} aria-label={`Revoke ${c.certId}`}>revoke</LinkButton>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <EmptyState message='Nothing issued yet. If issuing fails with ISSUER_UNKNOWN, run "Create demo issuers" on the home page.' />
+          )}
+          <ErrorText error={status.error} />
         </Card>
       </div>
     </RoleGate>
