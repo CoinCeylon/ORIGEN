@@ -8,7 +8,7 @@ import {
 import { DomainError } from '../domain/errors';
 import type { CertificateRow } from './store';
 import type { Deps } from './deps';
-import { buildRegistrySnapshot, buildRegistrySnapshotFromCache } from './registry-snapshot';
+import { buildFreshRegistrySnapshot, buildRegistrySnapshot, buildRegistrySnapshotFromCache } from './registry-snapshot';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -85,7 +85,7 @@ export async function setCertificateStatus(
 }
 
 /** Run the rule engine for a set of certificates against one exporter / product / batch. */
-export async function verifyCertificates(deps: Deps, req: VerifyCertificatesRequest): Promise<CheckResult[]> {
+export async function verifyCertificates(deps: Deps, req: VerifyCertificatesRequest, fresh = false): Promise<CheckResult[]> {
   const rulebook = RULEBOOKS[req.product];
   if (!rulebook) throw new DomainError('NOT_FOUND', `No rulebook for ${req.product}`);
 
@@ -97,10 +97,12 @@ export async function verifyCertificates(deps: Deps, req: VerifyCertificatesRequ
     held.push({ payload: toPayload(c), signature: c.signature, actualDocumentSha256: file ? sha256Hex(file) : null });
   }
 
-  // Real Cardano is read through the chain_records cache (kept fresh by the chain reader), never per request.
-  const snapshot = deps.ports.registry.kind === 'real'
-    ? await buildRegistrySnapshotFromCache(deps.store)
-    : await buildRegistrySnapshot(deps.ports.registry);
+  // Standalone certificate checks use the cache in real mode; buyer batch verification opts into a fresh read.
+  const snapshot = fresh
+    ? await buildFreshRegistrySnapshot(deps.ports.registry)
+    : deps.ports.registry.kind === 'real'
+      ? await buildRegistrySnapshotFromCache(deps.store)
+      : await buildRegistrySnapshot(deps.ports.registry);
 
   return evaluateRequirements(rulebook, held, snapshot, {
     exporterId: req.exporterId, product: req.product, batchId: req.batchId, today: today(),

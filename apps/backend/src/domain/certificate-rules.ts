@@ -29,6 +29,7 @@ export type RegistrySnapshot = {
   issuers: Map<string, { role: string; publicKey: string; status: 'active' | 'suspended' }>;
   fingerprints: Map<string, { dfp: string; pfp: string }>;
   certStatus: Map<string, 'active' | 'revoked' | 'suspended'>;
+  certStatusDate?: Map<string, string>;
 };
 
 export type EvaluationContext = {
@@ -71,13 +72,19 @@ export async function evaluateCertificate(
     return result(name, 'failed', 'CERT_SIG_INVALID', 'Signature does not match the issuer key published on Cardano');
   }
 
-  // 3. Status: dates, then latest revocation record.
+  // 3. Status: a chain revocation remains visible even after the certificate's validity period ends.
+  const st = reg.certStatus.get(p.certId) ?? 'active';
+  if (st !== 'active') {
+    const statusDate = reg.certStatusDate?.get(p.certId);
+    const dateDetail = statusDate ? ` on ${statusDate}` : '';
+    return result(name, 'revoked', 'CERT_REVOKED', `Certificate is ${st}${dateDetail}; valid from ${p.validFrom} through ${p.validUntil}`);
+  }
+
+  // 4. Validity dates.
   if (ctx.today < p.validFrom) return result(name, 'failed', 'CERT_NOT_YET_VALID', `Valid from ${p.validFrom}`);
   if (ctx.today > p.validUntil) return result(name, 'expired', 'CERT_EXPIRED', `Expired on ${p.validUntil}`);
-  const st = reg.certStatus.get(p.certId) ?? 'active';
-  if (st !== 'active') return result(name, 'revoked', 'CERT_REVOKED', `Certificate is ${st}`);
 
-  // 4. Scope: right exporter, right product, right kind of certificate.
+  // 5. Scope: right exporter, right product, right kind of certificate.
   if (p.holderId !== ctx.exporterId) {
     return result(name, 'not_applicable', 'SCOPE_HOLDER_MISMATCH', `Issued to ${p.holderId}, not ${ctx.exporterId}`);
   }
@@ -88,7 +95,7 @@ export async function evaluateCertificate(
     return result(name, 'not_applicable', 'SCOPE_BATCH_MISMATCH', `Expected a ${req.scope} certificate`);
   }
 
-  // 5. Linkage: consignment certificates must name this batch.
+  // 6. Linkage: consignment certificates must name this batch.
   if (p.scope.kind === 'consignment' && p.scope.batchId !== ctx.batchId) {
     return result(name, 'not_applicable', 'SCOPE_BATCH_MISMATCH', `Issued for batch ${p.scope.batchId}`);
   }

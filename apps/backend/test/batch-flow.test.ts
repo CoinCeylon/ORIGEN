@@ -138,10 +138,14 @@ describe('buyer verification (13.6)', () => {
   });
 
   it('certificate revoked after publishing -> shows revoked now', async () => {
+    // Exercise real-mode /verify while keeping the provider in memory. The cache is intentionally stale.
+    Object.defineProperty(t.registry, 'kind', { value: 'real' });
     await post(`/certificates/${certs.slsi}/status`, slsi, { status: 'revoked' });
     const v = (await verify('CC-2026-001')).json();
     expect(v.overall).toBe('not_satisfied');
-    expect(v.checks.some((c: { reasonCode: string }) => c.reasonCode === 'CERT_REVOKED')).toBe(true);
+    const revoked = v.checks.find((c: { reasonCode: string; name: string }) => c.reasonCode === 'CERT_REVOKED' && c.name.includes(certs.slsi!));
+    expect(revoked).toBeDefined();
+    expect(revoked.detail).toMatch(/on \d{4}-\d{2}-\d{2}; valid from 2026-01-01 through 2027-12-31/);
   });
 
   it('producer revoked after publishing -> registrations check shows revoked', async () => {

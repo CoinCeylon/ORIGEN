@@ -318,4 +318,11 @@ export class CardanoAdapter implements PublicRegistryPort {
     }
     return chain;
   }
+
+  async fetchFresh(types: string[]): Promise<ChainRecord[]> {
+    // Force a new label listing so records published since the last sync are visible immediately.
+    this.labelList = undefined;
+    const groups = await Promise.all(types.map((type) => this.list(type)));
+    return groups.flat().sort((a, b) => a.seq - b.seq);
+  }
 }

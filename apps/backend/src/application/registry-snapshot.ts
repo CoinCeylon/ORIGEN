@@ -20,11 +20,15 @@ export type CheckedRecord = ChainRecord & { signerOk: boolean; sigOk: boolean };
  * A batch must come from the exporter wallet and be signed with the key in its exporter's exp.reg.
  * signerOk is about the Cardano wallet, sigOk about the payload signature.
  */
-export async function checkRecords(registry: PublicRegistryPort): Promise<CheckedRecord[]> {
-  const [regs, sts, fps, certSts, expRegs, batches] = await Promise.all([
-    registry.list('iss.reg'), registry.list('iss.st'), registry.list('cert.fp'), registry.list('cert.st'),
-    registry.list('exp.reg'), registry.list('batch'),
-  ]);
+export async function checkRecords(registry: PublicRegistryPort, fresh = false): Promise<CheckedRecord[]> {
+  const types = [...SNAPSHOT_RECORD_TYPES, 'exp.reg', 'batch'];
+  const fetched = fresh
+    ? await registry.fetchFresh(types)
+    : (await Promise.all(types.map((type) => registry.list(type)))).flat();
+  const byType = (type: string) => fetched.filter((row) => row.record.t === type);
+  const [regs, sts, fps, certSts, expRegs, batches] = [
+    byType('iss.reg'), byType('iss.st'), byType('cert.fp'), byType('cert.st'), byType('exp.reg'), byType('batch'),
+  ];
 
   // Keys come only from admin-signed registrations; a later registration replaces an earlier one.
   const adminKeys = (records: ChainRecord[]) => {
@@ -67,7 +71,7 @@ export async function checkRecords(registry: PublicRegistryPort): Promise<Checke
 
 /** Folds trusted records into a snapshot: types in SNAPSHOT_RECORD_TYPES order, chain order (seq) within a type. */
 function foldSnapshot(records: Array<Pick<CheckedRecord, 'seq' | 'record' | 'signerOk' | 'sigOk'>>): RegistrySnapshot {
-  const snap: RegistrySnapshot = { issuers: new Map(), fingerprints: new Map(), certStatus: new Map() };
+  const snap: RegistrySnapshot = { issuers: new Map(), fingerprints: new Map(), certStatus: new Map(), certStatusDate: new Map() };
   const rank = (t: unknown) => SNAPSHOT_RECORD_TYPES.indexOf(t as (typeof SNAPSHOT_RECORD_TYPES)[number]);
   const trusted = records
     .filter((c) => c.signerOk && c.sigOk && rank(c.record.t) >= 0)
@@ -83,6 +87,7 @@ function foldSnapshot(records: Array<Pick<CheckedRecord, 'seq' | 'record' | 'sig
       snap.fingerprints.set(String(r.cid), { dfp: String(r.dfp), pfp: String(r.pfp) });
     } else if (r.t === 'cert.st') {
       snap.certStatus.set(String(r.cid), r.st as 'active' | 'revoked' | 'suspended');
+      if (typeof r.d === 'string') snap.certStatusDate?.set(String(r.cid), r.d);
     }
   }
   return snap;
@@ -91,6 +96,11 @@ function foldSnapshot(records: Array<Pick<CheckedRecord, 'seq' | 'record' | 'sig
 /** Snapshot read straight from the registry (mock mode). */
 export async function buildRegistrySnapshot(registry: PublicRegistryPort): Promise<RegistrySnapshot> {
   return foldSnapshot(await checkRecords(registry));
+}
+
+/** Snapshot fetched directly from the registry for a buyer verification request. */
+export async function buildFreshRegistrySnapshot(registry: PublicRegistryPort): Promise<RegistrySnapshot> {
+  return foldSnapshot(await checkRecords(registry, true));
 }
 
 /** Snapshot read from the public.chain_records cache that the chain reader fills (real mode). */
