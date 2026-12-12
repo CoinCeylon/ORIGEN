@@ -5,6 +5,7 @@ import type { Deps } from '../src/application/deps';
 import { ensureExporter } from '../src/application/exporters';
 import { verifyBatch } from '../src/application/verify-batch';
 import { decodeRegistryRecord, toCardanoMetadata, validateRegistryRecord } from '../src/infrastructure/cardano/records';
+import type { ChainTxRow } from '../src/application/store';
 
 type Published = { record: Record<string, unknown>; signer: string };
 
@@ -17,6 +18,7 @@ function setup() {
     batchIdHash: '11'.repeat(32), certResultsHash: '22'.repeat(32), checks: [],
     claims: { districts: ['Galle'], producerCount: 1, smallholderShareBp: 10000, giBacked: true },
   };
+  const chainTxs = new Map<string, ChainTxRow>();
   const deps = {
     keyStore: {
       has: (k: string) => keys.has(k),
@@ -35,6 +37,25 @@ function setup() {
       batchOfDelivery: async () => 'CC-2026-001',
       setNullifier: async () => {},
       batchCertificateIds: async () => [],
+      releaseDeliveries: async () => {},
+      async beginChainTx(input: Pick<ChainTxRow, 'chain' | 'kind' | 'idempotencyKey'>) {
+        const existing = chainTxs.get(input.idempotencyKey);
+        if (existing?.status === 'failed') {
+          const restarted = { ...existing, status: 'submitted' as const, attempts: existing.attempts + 1, lastError: null };
+          chainTxs.set(input.idempotencyKey, restarted);
+          return { row: restarted, started: true };
+        }
+        if (existing) return { row: existing, started: false };
+        const row: ChainTxRow = { id: input.idempotencyKey, ...input, status: 'submitted', txHash: null,
+          attempts: 1, lastError: null, result: null, createdAt: new Date(), updatedAt: new Date() };
+        chainTxs.set(input.idempotencyKey, row);
+        return { row, started: true };
+      },
+      async findChainTx(key: string) { return chainTxs.get(key) ?? null; },
+      async updateChainTx(key: string, patch: Partial<Pick<ChainTxRow, 'status' | 'txHash' | 'lastError' | 'result'>>) {
+        const row = chainTxs.get(key);
+        if (row) chainTxs.set(key, { ...row, ...patch, updatedAt: new Date() });
+      },
     },
     ports: {
       origin: { contractAddress: 'c'.repeat(68), createBatch: async () => ({ txId: 'd'.repeat(72) }) },

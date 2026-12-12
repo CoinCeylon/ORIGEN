@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createTestApp } from './helpers';
 
 /**
@@ -99,6 +99,27 @@ describe('build, prove and publish a batch (13.5)', () => {
     expect((await status('CC-2026-003')).status).toBe('published');
     const v = (await verify('CC-2026-003')).json();
     expect(v.overall).toBe('manual_review');
+  });
+
+  it('three Cardano publish failures end in failed_publish and are tracked under one key', async () => {
+    const originalPublish = t.registry.publish.bind(t.registry);
+    const publish = vi.spyOn(t.registry, 'publish');
+    publish.mockImplementation(async (record, signer) => {
+      if (record.t === 'batch') throw new Error('simulated provider failure');
+      return originalPublish(record, signer);
+    });
+    try {
+      const retryDelivery = await delivered('MT-1', '+94770000002', 100);
+      await post('/deliveries/transfer', collector, { deliveryIds: [retryDelivery], exporterId: 'EXP-SIM-01' });
+      await batch('CC-2026-005', [retryDelivery], 95, []);
+      expect((await status('CC-2026-005')).status).toBe('failed_publish');
+      expect(publish.mock.calls.filter(([record]) => record.t === 'batch')).toHaveLength(3);
+      expect(await t.store.findChainTx('batch:CC-2026-005:cardano')).toMatchObject({
+        status: 'failed', attempts: 3, lastError: 'Error: simulated provider failure',
+      });
+    } finally {
+      publish.mockRestore();
+    }
   });
 
   it('A5: producer revoked, then batched -> rejected CREDENTIAL_REVOKED', async () => {
