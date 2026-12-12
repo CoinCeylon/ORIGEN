@@ -8,6 +8,7 @@ const LINKS = [
   { href: '/issuer/certs', label: 'Certificates' },
   { href: '/collector', label: 'Collector' },
   { href: '/exporter', label: 'Exporter' },
+  { href: '/alerts', label: 'Alerts' },
   { href: '/verify', label: 'Verify (buyer)' },
 ];
 

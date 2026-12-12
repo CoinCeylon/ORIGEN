@@ -1,7 +1,7 @@
 'use client';
 import type {
-  BatchRequest, CheckResult, ProposeDeliveryRequest, RegisterProducerRequest, Role,
-  Rulebook, VerifyResult,
+  AiFlag, Alert, BatchRequest, CheckResult, ProposeDeliveryRequest, ProposeDeliveryResponse,
+  RegisterProducerRequest, Role, Rulebook, VerifyResult,
 } from '@cop/shared';
 import { getSession } from './session';
 
@@ -45,6 +45,7 @@ export type RegisterProducerResponse = {
 export type Delivery = {
   id: string; deliveryCode: string; producerCode: string; grams: number; deliveryDate: string; status: string;
   midnightTx: string | null; failureCode: string | null;
+  aiScore?: number | null; aiFlags?: AiFlag[];
 };
 export type Sms = { id: string; direction: 'in' | 'out'; body: string; createdAt: string };
 export type CertificateView = {
@@ -75,9 +76,14 @@ export const api = {
 
   deliveries: () => request<Delivery[]>('/deliveries'),
   proposeDelivery: (body: ProposeDeliveryRequest) =>
-    request<{ deliveryCode: string; remainingPct: number }>('/deliveries', { method: 'POST', body }),
+    request<ProposeDeliveryResponse>('/deliveries', { method: 'POST', body }),
   transfer: (deliveryIds: string[], exporterId: string) =>
     request<{ count: number }>('/deliveries/transfer', { method: 'POST', body: { deliveryIds, exporterId } }),
+
+  alerts: (reviewed?: boolean) =>
+    request<Alert[]>(reviewed === undefined ? '/alerts' : `/alerts?reviewed=${reviewed}`),
+  reviewAlert: (id: string) =>
+    request<Alert>(`/alerts/${encodeURIComponent(id)}/review`, { method: 'POST', body: {} }),
 
   sms: (phone: string) => request<Sms[]>(`/sms/${encodeURIComponent(phone)}`),
   smsReply: (phone: string, body: string) => request('/sms/inbound', { method: 'POST', body: { phone, body } }),
