@@ -8,6 +8,7 @@ const LINKS = [
   { href: '/issuer/certs', label: 'Certificates' },
   { href: '/collector', label: 'Collector' },
   { href: '/exporter', label: 'Exporter' },
+  { href: '/alerts', label: 'Alerts' },
   { href: '/verify', label: 'Verify (buyer)' },
 ];
 
@@ -26,7 +27,7 @@ export function Nav() {
             </Link>
           ))}
         </nav>
-        <Link href="/" className="ml-auto rounded-full bg-stone-100 px-3 py-1 text-xs text-stone-700 hover:bg-stone-200">
+        <Link data-testid="nav-role" href="/" className="ml-auto rounded-full bg-stone-100 px-3 py-1 text-xs text-stone-700 hover:bg-stone-200">
           {session ? `${session.role} · ${session.partyId}` : 'Choose a role'}
         </Link>
       </div>
