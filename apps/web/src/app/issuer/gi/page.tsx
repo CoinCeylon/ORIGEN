@@ -60,33 +60,33 @@ export default function GiIssuerPage() {
         <div className="space-y-6">
           <Card title="Register a grower">
             <form onSubmit={handleSubmit((v) => register.mutate(v))} noValidate className="space-y-3">
-              <Field label="Producer code" error={errors.producerCode?.message}><Input {...field('producerCode')} autoComplete="off" /></Field>
+              <Field label="Producer code" error={errors.producerCode?.message}><Input data-testid="producer-code-input" {...field('producerCode')} autoComplete="off" /></Field>
               <Field label="District (GI area)" error={errors.districtId?.message}>
-                <Select {...field('districtId', num)}>
+                <Select data-testid="producer-district-select" {...field('districtId', num)}>
                   {rulebook.data?.districts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                 </Select>
               </Field>
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Land (acres)" error={errors.landSizeAcres?.message}>
-                  <Input type="number" step="0.01" inputMode="decimal" {...field('landSizeAcres', num)} />
+                  <Input data-testid="producer-land-input" type="number" step="0.01" inputMode="decimal" {...field('landSizeAcres', num)} />
                 </Field>
                 <Field label="Capacity (kg/year)" error={errors.claimedCapacityKg?.message}>
-                  <Input type="number" inputMode="numeric" {...field('claimedCapacityKg', num)} />
+                  <Input data-testid="producer-capacity-input" type="number" inputMode="numeric" {...field('claimedCapacityKg', num)} />
                 </Field>
               </div>
               <Field label="Grower phone" hint="Receives the SMS confirmations. Never printed on the card." error={errors.growerPhone?.message}>
-                <Input type="tel" autoComplete="off" {...field('growerPhone')} />
+                <Input data-testid="producer-phone-input" type="tel" autoComplete="off" {...field('growerPhone')} />
               </Field>
               {aiFlagged && (
                 <Field label="Override reason" hint="The AI flagged this capacity. Explain why it is correct to continue." error={errors.overrideReason?.message}>
-                  <Input {...field('overrideReason')} autoFocus />
+                  <Input data-testid="producer-override-input" {...field('overrideReason')} autoFocus />
                 </Field>
               )}
-              <Button type="submit" disabled={register.isPending} className="w-full">
+              <Button data-testid="register-producer-submit" type="submit" disabled={register.isPending} className="w-full">
                 {register.isPending ? 'Recording on Midnight…' : aiFlagged ? 'Register with override' : 'Register grower'}
               </Button>
               {register.data && (
-                <p role="status" className="rounded-lg bg-leaf-50 px-3 py-2 text-sm text-leaf-700">
+                <p data-testid="register-producer-status" role="status" className="rounded-lg bg-leaf-50 px-3 py-2 text-sm text-leaf-700">
                   Registered {register.data.producerCode} with {register.data.capacityKg} kg/year capacity. AI check: {register.data.aiCheck.ok ? 'OK' : 'overridden'}.
                 </p>
               )}
@@ -95,12 +95,14 @@ export default function GiIssuerPage() {
           </Card>
 
           {card && (
-            <Card title="Grower QR card" aside={<Button type="button" variant="ghost" onClick={() => window.print()}>Print QR card</Button>}>
-              <QrCard {...card} />
-              <p className="mt-3 text-xs text-stone-500">
-                Print it now: the card nonce is only shown once, at registration. The card holds the producer code and nonce only.
-              </p>
-            </Card>
+            <div data-testid="grower-qr-card">
+              <Card title="Grower QR card" aside={<Button type="button" variant="ghost" onClick={() => window.print()}>Print QR card</Button>}>
+                <QrCard {...card} />
+                <p className="mt-3 text-xs text-stone-500">
+                  Print it now: the card nonce is only shown once, at registration. The card holds the producer code and nonce only.
+                </p>
+              </Card>
+            </div>
           )}
         </div>
 
@@ -112,7 +114,7 @@ export default function GiIssuerPage() {
               </thead>
               <tbody className="divide-y divide-stone-100">
                 {producers.data?.map((p) => (
-                  <tr key={p.producerCode}>
+                  <tr key={p.producerCode} data-testid={`producer-row-${p.producerCode}`}>
                     <td className="py-2 font-mono">{p.producerCode}</td>
                     <td>{district(p.districtId)}</td>
                     <td>{p.landSizeAcres} ac</td>
@@ -121,9 +123,9 @@ export default function GiIssuerPage() {
                     <td><Tx id={p.midnightTx} /></td>
                     <td><Badge value={p.revoked ? 'revoked' : 'active'} /></td>
                     <td className="space-x-2 whitespace-nowrap text-right">
-                      <Link href={`/sms/${encodeURIComponent(p.growerPhone)}`} className="rounded text-xs text-bark-600 underline">phone</Link>
+                      <Link data-testid={`producer-phone-${p.producerCode}`} href={`/sms/${encodeURIComponent(p.growerPhone)}`} className="rounded text-xs text-bark-600 underline">phone</Link>
                       {!p.revoked && (
-                        <LinkButton tone="danger" disabled={revoke.isPending} onClick={() => revoke.mutate(p.producerCode)} aria-label={`Revoke ${p.producerCode}`}>
+                        <LinkButton data-testid={`producer-revoke-${p.producerCode}`} tone="danger" disabled={revoke.isPending} onClick={() => revoke.mutate(p.producerCode)} aria-label={`Revoke ${p.producerCode}`}>
                           revoke
                         </LinkButton>
                       )}

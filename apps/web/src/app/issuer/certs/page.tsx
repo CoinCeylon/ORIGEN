@@ -76,21 +76,21 @@ export default function CertIssuerPage() {
       <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
         <Card title={isSlsi ? 'Issue an SLSI inspection certificate' : 'Issue a Pure Ceylon Cinnamon mark'}>
           <form onSubmit={submit} noValidate className="space-y-3">
-            <Field label="Holder (exporter)" error={errors.holderId?.message}><Input autoComplete="off" {...field('holderId')} /></Field>
+            <Field label="Holder (exporter)" error={errors.holderId?.message}><Input data-testid="cert-holder-input" autoComplete="off" {...field('holderId')} /></Field>
             {isSlsi && (
               <Field label="Consignment (batch ID)" hint="Inspection applies to this batch only" error={errors.batchId?.message}>
-                <Input autoComplete="off" {...field('batchId')} />
+                <Input data-testid="cert-batch-input" autoComplete="off" {...field('batchId')} />
               </Field>
             )}
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Valid from" error={errors.validFrom?.message}><Input type="date" {...field('validFrom')} /></Field>
-              <Field label="Valid until" error={errors.validUntil?.message}><Input type="date" {...field('validUntil')} /></Field>
+              <Field label="Valid from" error={errors.validFrom?.message}><Input data-testid="cert-valid-from-input" type="date" {...field('validFrom')} /></Field>
+              <Field label="Valid until" error={errors.validUntil?.message}><Input data-testid="cert-valid-until-input" type="date" {...field('validUntil')} /></Field>
             </div>
             <Field label="Certificate PDF" hint="Optional: a demo PDF is generated if empty" error={fileError}>
-              <input type="file" accept="application/pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="text-sm" />
+              <input data-testid="cert-file-input" type="file" accept="application/pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="text-sm" />
             </Field>
-            <Button type="submit" disabled={issue.isPending} className="w-full">Sign and publish fingerprint</Button>
-            {issue.data && <p role="status" className="rounded-lg bg-leaf-50 px-3 py-2 text-sm text-leaf-700">Issued {issue.data.certId}. Fingerprint on Cardano.</p>}
+            <Button data-testid="cert-submit" type="submit" disabled={issue.isPending} className="w-full">Sign and publish fingerprint</Button>
+            {issue.data && <p data-testid="cert-issue-status" role="status" className="rounded-lg bg-leaf-50 px-3 py-2 text-sm text-leaf-700">Issued {issue.data.certId}. Fingerprint on Cardano.</p>}
             <ErrorText error={issue.error} />
           </form>
         </Card>
@@ -101,14 +101,14 @@ export default function CertIssuerPage() {
             </thead>
             <tbody className="divide-y divide-stone-100">
               {list.data?.map((c) => (
-                <tr key={c.certId}>
+                <tr key={c.certId} data-testid={`cert-row-${c.certId}`}>
                   <td className="py-2 font-mono">{c.certId}</td>
                   <td>{c.holderId}</td>
                   <td>{c.scope.kind === 'consignment' ? c.scope.batchId : 'exporter'}</td>
                   <td className="whitespace-nowrap text-xs">{c.validFrom} → {c.validUntil}</td>
                   <td><Tx id={c.cardanoTx} /></td>
                   <td><Badge value={c.status} /></td>
-                  <td>{c.status === 'active' && <LinkButton tone="danger" disabled={status.isPending} onClick={() => status.mutate({ id: c.certId, st: 'revoked' })} aria-label={`Revoke ${c.certId}`}>revoke</LinkButton>}</td>
+                  <td>{c.status === 'active' && <LinkButton data-testid={`cert-revoke-${c.certId}`} tone="danger" disabled={status.isPending} onClick={() => status.mutate({ id: c.certId, st: 'revoked' })} aria-label={`Revoke ${c.certId}`}>revoke</LinkButton>}</td>
                 </tr>
               ))}
             </tbody>
