@@ -78,10 +78,13 @@ describe('A15: batch record signer', () => {
     const sig = chunk64(await signHash(payloadHash(unsigned), (forge ? stranger : exporter).privateKey));
     const lists: Record<string, unknown[]> = {
       batch: [{ record: { ...unsigned, sig }, signer, txId: 'tx-b' }],
-      'exp.reg': [{ record: { id: 'EXP-SIM-01', pk: exporter.publicKey }, signer: 'admin', txId: 'tx-e' }],
+      'exp.reg': [{ record: { t: 'exp.reg', id: 'EXP-SIM-01', pk: exporter.publicKey }, signer: 'admin', txId: 'tx-e' }],
     };
     const deps = {
-      ports: { registry: { list: async (t: string) => lists[t] }, origin: { readBatch: async () => ({ fingerprint: unsigned.fp }) } },
+      ports: { registry: {
+        list: async (t: string) => lists[t],
+        fetchFresh: async (types: string[]) => types.flatMap((t) => lists[t] ?? []),
+      }, origin: { readBatch: async () => ({ fingerprint: unsigned.fp }) } },
       store: { findBatch: async () => null },
     } as unknown as Deps;
     return (await verifyBatch(deps, 'B-1')).checks[0]!.reasonCode;

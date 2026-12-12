@@ -110,6 +110,11 @@ export class MockPublicRegistry implements PublicRegistryPort {
   async list(t: string) {
     return this.records.filter((r) => r.record.t === t).map((r) => structuredClone(r));
   }
+
+  async fetchFresh(types: string[]) {
+    const included = new Set(types);
+    return this.records.filter((r) => included.has(String(r.record.t))).map((r) => structuredClone(r));
+  }
 }
 
 /** Rule-only stand-in for the AI service: capacity must fit land x district yield range. */

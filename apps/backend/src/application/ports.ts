@@ -62,6 +62,8 @@ export interface PublicRegistryPort {
   publish(record: RegistryRecord, signer: Signer): Promise<TxRef>;
   /** All records of one type, oldest first (seq = chain order). */
   list(t: string): Promise<ChainRecord[]>;
+  /** Read the requested record types from the provider, bypassing any registry snapshot cache. */
+  fetchFresh(types: string[]): Promise<ChainRecord[]>;
 }
 
 /** Where certificate PDFs live (./storage locally). */
