@@ -12,7 +12,8 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/infrastructure/db/migrate.ts",
     "keys:init": "tsx src/infrastructure/keystore/init.ts",
-    "dev:memory": "tsx watch src/dev-memory.ts"
+    "dev:memory": "tsx watch src/dev-memory.ts",
+    "start:memory": "tsx src/dev-memory.ts"
   },
   "dependencies": {
     "@cop/crypto": "workspace:*",

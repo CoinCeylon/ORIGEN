@@ -58,7 +58,7 @@ export default function Home() {
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           {PARTIES.filter((p) => p.role !== 'admin').map((p) => (
-            <button key={p.partyId} onClick={() => login.mutate(p)}
+            <button key={p.partyId} data-testid={`role-${p.partyId}`} onClick={() => login.mutate(p)}
               className="rounded-xl border border-stone-200 bg-white p-4 text-left shadow-sm transition hover:border-bark-600 hover:shadow">
               <div className="font-medium text-stone-800">{p.label}</div>
               <div className="mt-1 font-mono text-xs text-stone-500">{p.role} · {p.partyId}</div>
@@ -66,16 +66,16 @@ export default function Home() {
           ))}
         </div>
         <ErrorText error={login.error} />
-        <Card title="Demo setup" aside={<Button variant="ghost" onClick={() => setup.mutate()} disabled={setup.isPending}>Create demo issuers</Button>}>
+        <Card title="Demo setup" aside={<Button variant="ghost" data-testid="setup-issuers-btn" onClick={() => setup.mutate()} disabled={setup.isPending}>Create demo issuers</Button>}>
           <p className="text-sm text-stone-600">Run once on a fresh database: creates EDB-SIM and SLSI-SIM with their keys on (mock) Cardano.</p>
-          {setupMsg && <p className="mt-2 text-sm text-leaf-700">{setupMsg}</p>}
+          {setupMsg && <p data-testid="setup-issuers-status" className="mt-2 text-sm text-leaf-700">{setupMsg}</p>}
           <ErrorText error={setup.error} />
         </Card>
       </div>
       <aside className="space-y-4">
         <Card title="Backend">
           {health.data ? (
-            <p className="text-sm">Connected · Midnight <b>{health.data.chain.midnight}</b> · Cardano <b>{health.data.chain.cardano}</b></p>
+            <p data-testid="backend-health" className="text-sm">Connected · Midnight <b>{health.data.chain.midnight}</b> · Cardano <b>{health.data.chain.cardano}</b></p>
           ) : (
             <p className="text-sm text-red-700">{health.isLoading ? 'Checking…' : 'Not reachable. Start it with pnpm --filter @cop/backend dev'}</p>
           )}
