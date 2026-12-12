@@ -1,4 +1,5 @@
 import { generateKeyPair } from '@cop/crypto';
+import { exporterRegistrationRecord } from '../infrastructure/cardano/records';
 import type { Deps } from './deps';
 import type { ExporterRow } from './store';
 
@@ -24,9 +25,7 @@ export async function ensureExporter(deps: Deps, exporterId: string): Promise<Ex
       ...(useBootstrap ? { 'exporter.default-used': '1' } : {}),
     });
   }
-  const tx = await deps.ports.registry.publish(
-    { v: 1, t: 'exp.reg', sim: true, id: exporterId, pk: keys.publicKey }, 'admin',
-  );
+  const tx = await deps.ports.registry.publish(exporterRegistrationRecord({ id: exporterId, pk: keys.publicKey }), 'admin');
   const row = { id: exporterId, ed25519Pk: keys.publicKey, cardanoTx: tx.txId };
   await deps.store.insertExporter(row);
   return row;
