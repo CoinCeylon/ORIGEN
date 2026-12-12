@@ -1,9 +1,11 @@
+import { randomBytes } from 'node:crypto';
 import { PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
+import pgLib from 'pg';
 import { loadConfig } from '../src/config';
 import { buildServer } from '../src/api/server';
-import { MIGRATIONS_DIR } from '../src/infrastructure/db/client';
+import { connectDb, MIGRATIONS_DIR } from '../src/infrastructure/db/client';
 import { DrizzleStore, type Db } from '../src/infrastructure/db/drizzle-store';
 import * as schema from '../src/infrastructure/db/schema';
 import { createMemoryKeyStore } from '../src/infrastructure/keystore/key-store';
@@ -34,21 +36,53 @@ export function multipart(fields: Record<string, string>, file?: { name: string;
 }
 
 /**
- * A full backend on an in-memory Postgres (PGlite) with real migrations and mock chains.
- * No Docker needed. `flush()` waits for background jobs, like proofs.
+ * A full backend on an in-memory Postgres (PGlite) with real migrations and mock chains,
+ * or on an isolated database inside real Postgres when TEST_DATABASE_URL is set (used by CI integration).
+ * `flush()` waits for background jobs, like proofs.
  * `cardano: 'cached'` reads certificates through public.chain_records, as real mode does.
  */
 export async function createTestApp(opts: { cardano?: 'mock' | 'cached' } = {}) {
-  const pg = new PGlite();
-  const db = drizzle(pg, { schema });
-  await migrate(db, { migrationsFolder: MIGRATIONS_DIR });
+  const keyStore = await createMemoryKeyStore();
+  let db: Db;
+  let closeDb: () => Promise<void>;
+
+  const testDbUrl = process.env.TEST_DATABASE_URL;
+  if (testDbUrl) {
+    const dbName = `cop_test_${randomBytes(6).toString('hex')}`;
+    const admin = new pgLib.Client({ connectionString: testDbUrl });
+    await admin.connect();
+    try {
+      await admin.query(`create database "${dbName}"`);
+    } finally {
+      await admin.end();
+    }
+    const isolated = new URL(testDbUrl);
+    isolated.pathname = `/${dbName}`;
+    const connected = await connectDb(isolated.toString(), keyStore);
+    db = connected.db;
+    closeDb = async () => {
+      await connected.close();
+      const dropAdmin = new pgLib.Client({ connectionString: testDbUrl });
+      await dropAdmin.connect();
+      try {
+        await dropAdmin.query(`drop database if exists "${dbName}" with (force)`);
+      } finally {
+        await dropAdmin.end();
+      }
+    };
+  } else {
+    const pg = new PGlite();
+    const pgliteDb = drizzle(pg, { schema });
+    await migrate(pgliteDb, { migrationsFolder: MIGRATIONS_DIR });
+    db = pgliteDb as unknown as Db;
+    closeDb = () => pg.close();
+  }
 
   const jobs: Promise<void>[] = [];
   const origin = new MockOriginLedger();
   const registry = opts.cardano === 'cached' ? new CachedMockRegistry() : new MockPublicRegistry();
   const documents = new MemoryDocumentStore();
-  const keyStore = await createMemoryKeyStore();
-  const store = new DrizzleStore(db as unknown as Db, keyStore.dataKey);
+  const store = new DrizzleStore(db, keyStore.dataKey);
   const app = await buildServer(loadConfig({ CHAIN_MODE: 'mock' }), {
     store,
     ports: { origin, registry, anomaly: new MockAnomaly(), documents }, keyStore,
@@ -70,7 +104,7 @@ export async function createTestApp(opts: { cardano?: 'mock' | 'cached' } = {}) 
     return app.inject({ method: 'POST', url: '/certificates', headers: { ...headers, ...mp.headers }, payload: mp.payload });
   };
   const flush = async () => { await Promise.all(jobs.splice(0)); };
-  const close = async () => { await app.close(); await pg.close(); };
+  const close = async () => { await app.close(); await closeDb(); };
 
   return { app, origin, registry, documents, store, keyStore, login, issueCertificate, flush, close };
 }
