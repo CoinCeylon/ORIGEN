@@ -13,7 +13,7 @@ const STATE = {
 export function CheckRow({ check }: { check: CheckResult }) {
   const s = STATE[check.state];
   return (
-    <li className={`flex gap-3 rounded-lg border p-3 ${s.cls}`}>
+    <li data-testid="check-row" data-state={check.state} data-reason={check.reasonCode} className={`flex gap-3 rounded-lg border p-3 ${s.cls}`}>
       <span aria-hidden className="mt-0.5 w-5 text-center text-lg leading-none">{s.icon}</span>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline justify-between gap-2">

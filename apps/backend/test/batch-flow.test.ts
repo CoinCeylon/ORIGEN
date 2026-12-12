@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createTestApp } from './helpers';
 
 /**
@@ -101,6 +101,27 @@ describe('build, prove and publish a batch (13.5)', () => {
     expect(v.overall).toBe('manual_review');
   });
 
+  it('three Cardano publish failures end in failed_publish and are tracked under one key', async () => {
+    const originalPublish = t.registry.publish.bind(t.registry);
+    const publish = vi.spyOn(t.registry, 'publish');
+    publish.mockImplementation(async (record, signer) => {
+      if (record.t === 'batch') throw new Error('simulated provider failure');
+      return originalPublish(record, signer);
+    });
+    try {
+      const retryDelivery = await delivered('MT-1', '+94770000002', 100);
+      await post('/deliveries/transfer', collector, { deliveryIds: [retryDelivery], exporterId: 'EXP-SIM-01' });
+      await batch('CC-2026-005', [retryDelivery], 95, []);
+      expect((await status('CC-2026-005')).status).toBe('failed_publish');
+      expect(publish.mock.calls.filter(([record]) => record.t === 'batch')).toHaveLength(3);
+      expect(await t.store.findChainTx('batch:CC-2026-005:cardano')).toMatchObject({
+        status: 'failed', attempts: 3, lastError: 'Error: simulated provider failure',
+      });
+    } finally {
+      publish.mockRestore();
+    }
+  });
+
   it('A5: producer revoked, then batched -> rejected CREDENTIAL_REVOKED', async () => {
     await post('/credentials/KT-1/revoke', gi, {});
     const res = await batch('CC-2026-004', [ids.kamal2!], 150, []);
@@ -138,10 +159,14 @@ describe('buyer verification (13.6)', () => {
   });
 
   it('certificate revoked after publishing -> shows revoked now', async () => {
+    // Exercise real-mode /verify while keeping the provider in memory. The cache is intentionally stale.
+    Object.defineProperty(t.registry, 'kind', { value: 'real' });
     await post(`/certificates/${certs.slsi}/status`, slsi, { status: 'revoked' });
     const v = (await verify('CC-2026-001')).json();
     expect(v.overall).toBe('not_satisfied');
-    expect(v.checks.some((c: { reasonCode: string }) => c.reasonCode === 'CERT_REVOKED')).toBe(true);
+    const revoked = v.checks.find((c: { reasonCode: string; name: string }) => c.reasonCode === 'CERT_REVOKED' && c.name.includes(certs.slsi!));
+    expect(revoked).toBeDefined();
+    expect(revoked.detail).toMatch(/on \d{4}-\d{2}-\d{2}; valid from 2026-01-01 through 2027-12-31/);
   });
 
   it('producer revoked after publishing -> registrations check shows revoked', async () => {

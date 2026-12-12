@@ -39,6 +39,19 @@ Newest entries at the top. One entry per notable change or decision: date, what 
   followed by updating the circuit, `BATCH_SLOTS`, DB slot constraint and exporter UI. `N = 6` has not
   been benchmarked yet and must be re-measured with `measure:batch` after that PR lands.
 
+## 2026-12-12: B-1 Cardano whitelist for batch and exp.reg
+
+- `exp.reg` (id, pk) is now whitelisted, so exporter registration can be published in real mode.
+- `batch` uses `wg` (integer grams, decision D2) and includes `gi`. `gi` is `1` / `0` on chain
+  and is read back as a boolean, so the exporter signature still verifies.
+- `batches.ts` and `exporters.ts` publish through the whitelist builders, which split long
+  values into chunks of at most 64 bytes.
+- The chain reader now also checks and caches `exp.reg` (admin wallet) and `batch` (exporter
+  wallet and exporter signature) in `public.chain_records`.
+- Tests cover forbidden fields, the records the batch flow publishes, A15 and the chain sync.
+  [ADR 0006](adr/0006-batch-record.md) records who signs what.
+- Live Preprod check: pending. `exp.reg` tx: `<tx id>`; `batch` tx: `<tx id>`.
+
 ## 2026-12-10: Cardano live: per-chain switch, chain_records cache, PDF upload
 
 - `CARDANO_MODE` (mock | real, defaults to `CHAIN_MODE`) runs the real Preprod adapter while Midnight
@@ -124,3 +137,4 @@ Newest entries at the top. One entry per notable change or decision: date, what 
 - Pinned the compiler for the contract in contracts/origin/COMPACT_VERSION (0.37.0), as design §4.2 asks.
 - Still open: @meshsdk/core version (M2); adding the Midnight node, indexer and proof server
   services to infra/docker-compose.yml with these pinned tags (M1).
+

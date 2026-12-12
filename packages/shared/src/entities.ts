@@ -77,3 +77,21 @@ export const PublicClaims = z.object({
   giBacked: z.boolean(),
 });
 export type PublicClaims = z.infer<typeof PublicClaims>;
+
+export const AiFlag = z.object({
+  type: z.string().min(1),
+  reason: z.string().min(1),
+});
+export type AiFlag = z.infer<typeof AiFlag>;
+
+export const Alert = z.object({
+  id: z.string().min(1),
+  type: z.string().min(1),
+  targetKind: z.string().min(1),
+  targetId: z.string().min(1),
+  score: z.number().min(0).max(1),
+  reason: z.string().min(1),
+  reviewed: z.boolean(),
+  createdAt: z.string(),
+});
+export type Alert = z.infer<typeof Alert>;

@@ -4,20 +4,22 @@ import type { RegistryRecord } from '../../application/ports';
 
 const text = z.string().min(1);
 const sig = z.string().regex(/^[0-9a-fA-F]{128}$/, 'expected a 64-byte Ed25519 signature');
+const hex32 = z.string().regex(/^[0-9a-fA-F]{64}$/);
 
 const issuerRegistrationInput = z.object({
-  id: text, role: z.enum(['gi', 'edb', 'slsi', 'dea']), prod: text, name: text, pk: z.string().regex(/^[0-9a-fA-F]{64}$/), kh: text,
+  id: text, role: z.enum(['gi', 'edb', 'slsi', 'dea']), prod: text, name: text, pk: hex32, kh: text,
 }).strict();
 const issuerStatusInput = z.object({ id: text, st: z.enum(['active', 'suspended']), d: text }).strict();
+const exporterRegistrationInput = z.object({ id: text, pk: hex32 }).strict();
 const certificateFingerprintInput = z.object({
   cid: text, typ: text, iss: text, holder: text, prod: text, scope: text, from: text, to: text,
-  dfp: z.string().regex(/^[0-9a-fA-F]{64}$/), pfp: z.string().regex(/^[0-9a-fA-F]{64}$/), sig,
+  dfp: hex32, pfp: hex32, sig,
 }).strict();
 const certificateStatusInput = z.object({ cid: text, st: z.enum(['revoked', 'suspended', 'active']), d: text, sig }).strict();
 const credentialRevocationInput = z.object({ rc: text, iss: text, d: text, sig }).strict();
 const batchInput = z.object({
-  bid: text, prod: text, wkg: z.number().int().nonnegative(), dist: z.array(text), pc: z.number().int().nonnegative(),
-  shp: z.number().int().nonnegative(), fp: z.string().regex(/^[0-9a-fA-F]{64}$/),
+  bid: text, prod: text, wg: z.number().int().nonnegative(), dist: z.array(text), pc: z.number().int().nonnegative(),
+  shp: z.number().int().nonnegative(), gi: z.boolean(), fp: hex32,
   mn: z.object({ c: text, tx: text }).strict(),
   certs: z.array(z.object({ typ: text, cid: text, res: text }).strict()), exp: text, sig,
 }).strict();
@@ -50,6 +52,9 @@ function encodeIssuerRegistration(value: z.output<typeof issuerRegistrationInput
 function encodeIssuerStatus(value: z.output<typeof issuerStatusInput>) {
   return { v: 1, t: 'iss.st', sim: true, id: encodeMetadataText(value.id), st: value.st, d: encodeMetadataText(value.d) };
 }
+function encodeExporterRegistration(value: z.output<typeof exporterRegistrationInput>) {
+  return { v: 1, t: 'exp.reg', sim: true, id: encodeMetadataText(value.id), pk: value.pk };
+}
 function encodeCertificateFingerprint(value: z.output<typeof certificateFingerprintInput>) {
   return { v: 1, t: 'cert.fp', sim: true, cid: encodeMetadataText(value.cid), typ: encodeMetadataText(value.typ), iss: encodeMetadataText(value.iss), holder: encodeMetadataText(value.holder), prod: encodeMetadataText(value.prod), scope: encodeMetadataText(value.scope), from: encodeMetadataText(value.from), to: encodeMetadataText(value.to), dfp: value.dfp, pfp: value.pfp, sig: chunk64(value.sig) };
 }
@@ -61,8 +66,8 @@ function encodeCredentialRevocation(value: z.output<typeof credentialRevocationI
 }
 function encodeBatch(value: z.output<typeof batchInput>) {
   return {
-    v: 1, t: 'batch', sim: true, bid: encodeMetadataText(value.bid), prod: encodeMetadataText(value.prod), wkg: value.wkg,
-    dist: value.dist.map(encodeMetadataText), pc: value.pc, shp: value.shp, fp: value.fp,
+    v: 1, t: 'batch', sim: true, bid: encodeMetadataText(value.bid), prod: encodeMetadataText(value.prod), wg: value.wg,
+    dist: value.dist.map(encodeMetadataText), pc: value.pc, shp: value.shp, gi: value.gi, fp: value.fp,
     mn: { c: encodeMetadataText(value.mn.c), tx: encodeMetadataText(value.mn.tx) },
     certs: value.certs.map((cert) => ({ typ: encodeMetadataText(cert.typ), cid: encodeMetadataText(cert.cid), res: encodeMetadataText(cert.res) })),
     exp: encodeMetadataText(value.exp), sig: chunk64(value.sig),
@@ -78,12 +83,13 @@ function outputSchema(t: string, fields: z.ZodRawShape) {
   return z.object({ ...header, t: z.literal(t), ...fields }).strict();
 }
 const outputs = {
-  issReg: outputSchema('iss.reg', { id: encodedText, role: z.enum(['gi', 'edb', 'slsi', 'dea']), prod: encodedText, name: encodedText, pk: z.string().regex(/^[0-9a-fA-F]{64}$/), kh: encodedText }),
+  issReg: outputSchema('iss.reg', { id: encodedText, role: z.enum(['gi', 'edb', 'slsi', 'dea']), prod: encodedText, name: encodedText, pk: hex32, kh: encodedText }),
   issSt: outputSchema('iss.st', { id: encodedText, st: z.enum(['active', 'suspended']), d: encodedText }),
-  certFp: outputSchema('cert.fp', { cid: encodedText, typ: encodedText, iss: encodedText, holder: encodedText, prod: encodedText, scope: encodedText, from: encodedText, to: encodedText, dfp: z.string().regex(/^[0-9a-fA-F]{64}$/), pfp: z.string().regex(/^[0-9a-fA-F]{64}$/), sig: z.array(z.string().max(64)).length(2) }),
+  expReg: outputSchema('exp.reg', { id: encodedText, pk: hex32 }),
+  certFp: outputSchema('cert.fp', { cid: encodedText, typ: encodedText, iss: encodedText, holder: encodedText, prod: encodedText, scope: encodedText, from: encodedText, to: encodedText, dfp: hex32, pfp: hex32, sig: z.array(z.string().max(64)).length(2) }),
   certSt: outputSchema('cert.st', { cid: encodedText, st: z.enum(['revoked', 'suspended', 'active']), d: encodedText, sig: z.array(z.string().max(64)).length(2) }),
   credRev: outputSchema('cred.rev', { rc: encodedText, iss: encodedText, d: encodedText, sig: z.array(z.string().max(64)).length(2) }),
-  batch: outputSchema('batch', { bid: encodedText, prod: encodedText, wkg: z.number().int().nonnegative(), dist: z.array(z.union([encodedText, z.array(z.string().max(64))])), pc: z.number().int().nonnegative(), shp: z.number().int().nonnegative(), fp: z.string().regex(/^[0-9a-fA-F]{64}$/), mn: z.object({ c: encodedText, tx: encodedText }).strict(), certs: z.array(z.object({ typ: encodedText, cid: encodedText, res: encodedText }).strict()), exp: encodedText, sig: z.array(z.string().max(64)).length(2) }),
+  batch: outputSchema('batch', { bid: encodedText, prod: encodedText, wg: z.number().int().nonnegative(), dist: z.array(encodedText), pc: z.number().int().nonnegative(), shp: z.number().int().nonnegative(), gi: z.boolean(), fp: hex32, mn: z.object({ c: encodedText, tx: encodedText }).strict(), certs: z.array(z.object({ typ: encodedText, cid: encodedText, res: encodedText }).strict()), exp: encodedText, sig: z.array(hex32).length(2) }),
   tot: outputSchema('tot', { prod: encodedText, yr: z.number().int().nonnegative(), capKg: z.number().nonnegative(), provenKg: z.number().nonnegative(), d: encodedText }),
 };
 
@@ -95,6 +101,7 @@ function record<T>(schema: z.ZodType<T>, input: unknown, encode: (value: T) => u
 /** Whitelist builders: inputs are strict, and output objects are assembled field by field. */
 export const issuerRegistrationRecord = (input: Input<typeof issuerRegistrationInput>) => record(issuerRegistrationInput, input, encodeIssuerRegistration, outputs.issReg);
 export const issuerStatusRecord = (input: Input<typeof issuerStatusInput>) => record(issuerStatusInput, input, encodeIssuerStatus, outputs.issSt);
+export const exporterRegistrationRecord = (input: Input<typeof exporterRegistrationInput>) => record(exporterRegistrationInput, input, encodeExporterRegistration, outputs.expReg);
 export const certificateFingerprintRecord = (input: Input<typeof certificateFingerprintInput>) => record(certificateFingerprintInput, input, encodeCertificateFingerprint, outputs.certFp);
 export const certificateStatusRecord = (input: Input<typeof certificateStatusInput>) => record(certificateStatusInput, input, encodeCertificateStatus, outputs.certSt);
 export const credentialRevocationRecord = (input: Input<typeof credentialRevocationInput>) => record(credentialRevocationInput, input, encodeCredentialRevocation, outputs.credRev);
@@ -104,6 +111,7 @@ export const totalsRecord = (input: Input<typeof totalsInput>) => record(totalsI
 const textPaths: Record<string, (string | number)[][]> = {
   'iss.reg': [['id'], ['prod'], ['name'], ['kh']],
   'iss.st': [['id'], ['d']],
+  'exp.reg': [['id']],
   'cert.fp': [['cid'], ['typ'], ['iss'], ['holder'], ['prod'], ['scope'], ['from'], ['to']],
   'cert.st': [['cid'], ['d']],
   'cred.rev': [['rc'], ['iss'], ['d']],
@@ -141,7 +149,7 @@ export function validateRegistryRecord(value: unknown): RegistryRecord | null {
 }
 
 /** Cardano transaction metadata has no boolean primitive. Keep the app schema boolean
- * and serialize true as integer 1 only at the ledger boundary. */
+ * and serialize booleans as integer 1 / 0 only at the ledger boundary. */
 export function toCardanoMetadata(value: RegistryRecord): RegistryRecord {
   const convert = (item: unknown): unknown => {
     if (typeof item === 'boolean') return item ? 1 : 0;
@@ -156,7 +164,10 @@ export function toCardanoMetadata(value: RegistryRecord): RegistryRecord {
 export function decodeRegistryRecord(value: unknown): RegistryRecord | null {
   const source = z.record(z.string(), z.unknown()).safeParse(value);
   if (!source.success) return null;
-  const decodedWire = source.data.sim === 1 ? { ...source.data, sim: true } : source.data;
+  const decodedWire: Record<string, unknown> = { ...source.data };
+  if (decodedWire.sim === 1) decodedWire.sim = true;
+  // The exporter signs `gi` as a boolean, so it must come back as one.
+  if (decodedWire.t === 'batch' && (decodedWire.gi === 1 || decodedWire.gi === 0)) decodedWire.gi = decodedWire.gi === 1;
   const valid = validateRegistryRecord(decodedWire);
   if (!valid) return null;
   const normalized = structuredClone(valid) as Record<string, unknown>;
@@ -166,4 +177,4 @@ export function decodeRegistryRecord(value: unknown): RegistryRecord | null {
   return normalized as RegistryRecord;
 }
 
-export const cardanoRecordTypes = ['iss.reg', 'iss.st', 'cert.fp', 'cert.st', 'cred.rev', 'batch', 'tot'] as const;
+export const cardanoRecordTypes = ['iss.reg', 'iss.st', 'exp.reg', 'cert.fp', 'cert.st', 'cred.rev', 'batch', 'tot'] as const;

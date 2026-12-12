@@ -6,6 +6,7 @@ import { chunk64, payloadHash, signHash } from '@cop/crypto';
 import * as cm from '@cop/origin/commitments';
 import { growerSecretName, issuerSecret } from './compact-secrets';
 import type { Deps } from './deps';
+import { runChainWrite } from './chain-transactions';
 
 /** Flow 13.2: GI issuer registers a producer. */
 export async function registerProducer(deps: Deps, issuerId: string, req: RegisterProducerRequest) {
@@ -48,10 +49,12 @@ export async function registerProducer(deps: Deps, issuerId: string, req: Regist
   const totalCommit = cm.toHex(cm.totalCommit(pk, 0n, totalSalt));
 
   // 3. Midnight: issueCredential (mock today).
-  const tx = await deps.ports.origin.issueCredential({
+  const tx = await runChainWrite(deps, {
+    chain: 'midnight', kind: 'issueCredential', idempotencyKey: `producer:${req.producerCode}:credential:midnight`,
+  }, () => deps.ports.origin.issueCredential({
     credCommit, producerKey, initTotalCommit: totalCommit,
     issuerSecret: issuerSk, credential: fields, credentialSalt: credSalt, totalSalt,
-  });
+  }));
 
   // 4. Private records: issuer register + collector's running total starting at 0.
   await deps.store.insertProducer({
@@ -89,7 +92,9 @@ export async function revokeProducer(deps: Deps, issuerId: string, producerCode:
   };
   const credentialSalt = cm.fromHex(p.credSalt, 'credentialSalt');
   const revocationCode = cm.toHex(cm.revocationCode(cm.fromHex(p.credCommit, 'credCommit')));
-  const mn = await deps.ports.origin.revokeCredential({ revocationCode, issuerSecret: issuerSk, credential, credentialSalt });
+  const mn = await runChainWrite(deps, {
+    chain: 'midnight', kind: 'revokeCredential', idempotencyKey: `producer:${producerCode}:revoke:midnight`,
+  }, () => deps.ports.origin.revokeCredential({ revocationCode, issuerSecret: issuerSk, credential, credentialSalt }));
   const d = new Date().toISOString().slice(0, 10);
   const issuerKeyName = `ed25519.issuer.${issuerId}.private`;
   const signingKey = deps.keyStore.has(issuerKeyName)
@@ -97,10 +102,12 @@ export async function revokeProducer(deps: Deps, issuerId: string, producerCode:
     : deps.keyStore.get('ed25519.issuer.gi.private');
   const signature = await signHash(payloadHash({ rc: revocationCode, iss: issuerId, d }),
     signingKey);
-  const ada = await deps.ports.registry.publish(
+  const ada = await runChainWrite(deps, {
+    chain: 'cardano', kind: 'revokeProducer', idempotencyKey: `producer:${producerCode}:revoke:cardano`,
+  }, (onSubmitted) => deps.ports.registry.publish(
     { v: 1, t: 'cred.rev', sim: true, rc: revocationCode, iss: issuerId, d, sig: chunk64(signature) },
-    'backend',
-  );
+    'backend', onSubmitted,
+  ));
   await deps.store.updateProducer(producerCode, { revoked: true });
   return { midnightTx: mn.txId, cardanoTx: ada.txId };
 }

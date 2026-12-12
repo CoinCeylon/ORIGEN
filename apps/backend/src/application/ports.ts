@@ -59,9 +59,13 @@ export type ChainRecord = { txId: string; signer: Signer; seq: number; record: R
 /** Cardano: public registry, certificate fingerprints, batch certificates (M2). Metadata label 20261. */
 export interface PublicRegistryPort {
   readonly kind: 'mock' | 'real';
-  publish(record: RegistryRecord, signer: Signer): Promise<TxRef>;
+  publish(record: RegistryRecord, signer: Signer, onSubmitted?: (txId: string) => Promise<void>): Promise<TxRef>;
+  /** Wait for a submitted transaction to become visible to the provider. */
+  waitForConfirmation(txId: string): Promise<void>;
   /** All records of one type, oldest first (seq = chain order). */
   list(t: string): Promise<ChainRecord[]>;
+  /** Read the requested record types from the provider, bypassing any registry snapshot cache. */
+  fetchFresh(types: string[]): Promise<ChainRecord[]>;
 }
 
 /** Where certificate PDFs live (./storage locally). */

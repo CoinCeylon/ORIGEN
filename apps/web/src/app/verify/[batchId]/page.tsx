@@ -30,24 +30,26 @@ export default function VerifyPage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <div className={`flex items-center gap-4 rounded-xl border-2 p-5 ${o.cls}`}>
+      <div data-testid="verify-overall" data-overall={v.overall} className={`flex items-center gap-4 rounded-xl border-2 p-5 ${o.cls}`}>
         <span aria-hidden className="text-3xl">{o.icon}</span>
         <div>
-          <h1 className="text-xl font-semibold">{o.title}</h1>
+          <h1 data-testid="verify-overall-title" className="text-xl font-semibold">{o.title}</h1>
           <p className="text-sm">{o.text}</p>
           <p className="mt-1 text-xs opacity-75">Batch {v.batchId} · checked {new Date(v.checkedAt).toLocaleString()}</p>
         </div>
       </div>
 
-      <Card title="What this shipment proves">
-        <dl className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-5">
-          <div><dt className="text-stone-500">Weight</dt><dd className="font-medium">{(v.claims.weightG / 1000).toLocaleString()} kg</dd></div>
-          <div><dt className="text-stone-500">GI districts</dt><dd className="font-medium">{v.claims.districts.join(', ')}</dd></div>
-          <div><dt className="text-stone-500">Producers</dt><dd className="font-medium">{v.claims.producerCount}</dd></div>
-          <div><dt className="text-stone-500">Smallholders</dt><dd className="font-medium">{v.claims.smallholderShareBp / 100}%</dd></div>
-          <div><dt className="text-stone-500">GI-backed</dt><dd className="font-medium">{v.claims.giBacked ? 'Yes' : 'No'}</dd></div>
-        </dl>
-      </Card>
+      <div data-testid="verify-claims">
+        <Card title="What this shipment proves">
+          <dl className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-5">
+            <div><dt className="text-stone-500">Weight</dt><dd className="font-medium">{(v.claims.weightG / 1000).toLocaleString()} kg</dd></div>
+            <div><dt className="text-stone-500">GI districts</dt><dd className="font-medium">{v.claims.districts.join(', ')}</dd></div>
+            <div><dt className="text-stone-500">Producers</dt><dd className="font-medium">{v.claims.producerCount}</dd></div>
+            <div><dt className="text-stone-500">Smallholders</dt><dd className="font-medium">{v.claims.smallholderShareBp / 100}%</dd></div>
+            <div><dt className="text-stone-500">GI-backed</dt><dd className="font-medium">{v.claims.giBacked ? 'Yes' : 'No'}</dd></div>
+          </dl>
+        </Card>
+      </div>
 
       {LAYERS.map((l) => {
         const checks = v.checks.filter((c) => c.layer === l.key);

@@ -8,7 +8,8 @@ import {
 import { DomainError } from '../domain/errors';
 import type { CertificateRow } from './store';
 import type { Deps } from './deps';
-import { buildRegistrySnapshot, buildRegistrySnapshotFromCache } from './registry-snapshot';
+import { buildFreshRegistrySnapshot, buildRegistrySnapshot, buildRegistrySnapshotFromCache } from './registry-snapshot';
+import { runChainWrite } from './chain-transactions';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -49,11 +50,13 @@ export async function issueCertificate(deps: Deps, issuerId: string, req: IssueC
   const signature = await signHash(payloadSha256, signingKey);
 
   const documentPath = await deps.ports.documents.save(certId, bytes);
-  const tx = await deps.ports.registry.publish({
+  const tx = await runChainWrite(deps, {
+    chain: 'cardano', kind: 'publishCertificate', idempotencyKey: `certificate:${certId}:cardano`,
+  }, (onSubmitted) => deps.ports.registry.publish({
     v: 1, t: 'cert.fp', sim: true, cid: certId, typ: req.type, iss: issuerId, holder: req.holderId,
     prod: req.product, scope: req.scope.kind === 'consignment' ? `consignment:${req.scope.batchId}` : 'exporter',
     from: req.validFrom, to: req.validUntil, dfp: payload.documentSha256, pfp: payloadSha256, sig: chunk64(signature),
-  }, 'backend');
+  }, 'backend', onSubmitted));
 
   const row: CertificateRow = {
     certId, type: req.type, issuerId, holderId: req.holderId, product: req.product, scopeKind: req.scope.kind,
@@ -76,16 +79,18 @@ export async function setCertificateStatus(
   const d = today();
   const signingKey = deps.keyStore.get(`ed25519.issuer.${issuerId}.private`);
   const sig = await signHash(payloadHash({ cid: certId, st: status, d }), signingKey);
-  const tx = await deps.ports.registry.publish(
+  const tx = await runChainWrite(deps, {
+    chain: 'cardano', kind: 'setCertificateStatus', idempotencyKey: `certificate:${certId}:status:${status}:${d}:cardano`,
+  }, (onSubmitted) => deps.ports.registry.publish(
     // Design §8.3: no issuer field; readers check the signature against the issuer of the cert.fp.
-    { v: 1, t: 'cert.st', sim: true, cid: certId, st: status, d, sig: chunk64(sig) }, 'backend',
-  );
+    { v: 1, t: 'cert.st', sim: true, cid: certId, st: status, d, sig: chunk64(sig) }, 'backend', onSubmitted,
+  ));
   await deps.store.updateCertificate(certId, { status });
   return { cardanoTx: tx.txId };
 }
 
 /** Run the rule engine for a set of certificates against one exporter / product / batch. */
-export async function verifyCertificates(deps: Deps, req: VerifyCertificatesRequest): Promise<CheckResult[]> {
+export async function verifyCertificates(deps: Deps, req: VerifyCertificatesRequest, fresh = false): Promise<CheckResult[]> {
   const rulebook = RULEBOOKS[req.product];
   if (!rulebook) throw new DomainError('NOT_FOUND', `No rulebook for ${req.product}`);
 
@@ -97,10 +102,12 @@ export async function verifyCertificates(deps: Deps, req: VerifyCertificatesRequ
     held.push({ payload: toPayload(c), signature: c.signature, actualDocumentSha256: file ? sha256Hex(file) : null });
   }
 
-  // Real Cardano is read through the chain_records cache (kept fresh by the chain reader), never per request.
-  const snapshot = deps.ports.registry.kind === 'real'
-    ? await buildRegistrySnapshotFromCache(deps.store)
-    : await buildRegistrySnapshot(deps.ports.registry);
+  // Standalone certificate checks use the cache in real mode; buyer batch verification opts into a fresh read.
+  const snapshot = fresh
+    ? await buildFreshRegistrySnapshot(deps.ports.registry)
+    : deps.ports.registry.kind === 'real'
+      ? await buildRegistrySnapshotFromCache(deps.store)
+      : await buildRegistrySnapshot(deps.ports.registry);
 
   return evaluateRequirements(rulebook, held, snapshot, {
     exporterId: req.exporterId, product: req.product, batchId: req.batchId, today: today(),

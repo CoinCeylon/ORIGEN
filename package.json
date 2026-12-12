@@ -24,6 +24,8 @@
     "ai:dev": "uv --directory services/ai run uvicorn cop_ai.api:create_app --factory --host 127.0.0.1 --port 8000 --reload",
     "ai:test": "uv --directory services/ai run pytest",
     "ai:lint": "uv --directory services/ai run ruff check . && uv --directory services/ai run ruff format --check . && uv --directory services/ai run mypy",
-    "ai:gen": "uv --directory services/ai run python -m cop_ai.generate --seed 42 --out data/"
+    "ai:gen": "uv --directory services/ai run python -m cop_ai.generate --seed 42 --out data/",
+    "e2e": "pnpm --filter @cop/e2e e2e",
+    "e2e:real": "pnpm --filter @cop/e2e e2e:real"
   }
 }

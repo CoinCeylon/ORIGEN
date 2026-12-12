@@ -84,8 +84,20 @@ services:
       retries: 20
       start_period: 10s
 
-  # M3 adds here (Day 2):
-  #   ai (python:3.11-slim, port 8000)
+  ai:
+    build:
+      context: ..
+      dockerfile: services/ai/Dockerfile
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      COP_RULEBOOK_DIR: /app/rulebooks
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
 
 volumes:
   pgdata:

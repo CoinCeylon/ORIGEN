@@ -15,13 +15,14 @@ const check = (
  */
 export async function verifyBatch(deps: Deps, batchId: string): Promise<VerifyResult> {
   // 1. The public batch certificate on Cardano, signed by a registered exporter.
-  const records = (await deps.ports.registry.list('batch')).filter((r) => r.record.bid === batchId);
+  const freshRecords = await deps.ports.registry.fetchFresh(['batch', 'exp.reg', 'iss.reg', 'iss.st', 'cert.fp', 'cert.st']);
+  const records = freshRecords.filter((r) => r.record.t === 'batch' && r.record.bid === batchId);
   const latest = records.at(-1);
   if (!latest) throw new DomainError('CARDANO_RECORD_MISSING', `No public record for batch ${batchId}`); // A16
   const rec = latest.record;
   const checks: CheckResult[] = [];
 
-  const exporterReg = (await deps.ports.registry.list('exp.reg'))
+  const exporterReg = freshRecords.filter((r) => r.record.t === 'exp.reg')
     .filter((r) => r.signer === 'admin' && r.record.id === rec.exp).at(-1);
   const { sig, ...unsigned } = rec;
   const sigOk = latest.signer === 'exporter' && !!exporterReg &&
@@ -61,7 +62,7 @@ export async function verifyBatch(deps: Deps, batchId: string): Promise<VerifyRe
     checks.push(...await verifyCertificates(deps, {
       certIds: await deps.store.batchCertificateIds(batchId), exporterId: batch.exporterId,
       product: Product.parse(batch.product), batchId,
-    }));
+    }, true));
   }
 
   const mn = rec.mn as { c: string; tx: string };

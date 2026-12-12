@@ -48,6 +48,12 @@ export type BatchRow = {
 
 export type BatchLink = { deliveryId: string; slot: number; nullifier: string | null };
 
+export type ChainTxRow = {
+  id: string; chain: 'midnight' | 'cardano'; kind: string; idempotencyKey: string;
+  status: 'submitted' | 'confirmed' | 'failed'; txHash: string | null; attempts: number;
+  lastError: string | null; result: unknown; createdAt: Date; updatedAt: Date;
+};
+
 /** Repository port: everything the use cases need from the database. */
 export interface Store {
   insertProducer(p: ProducerRow): Promise<void>;
@@ -97,6 +103,11 @@ export interface Store {
   /** A rejected or failed batch gives its deliveries back. */
   releaseDeliveries(batchId: string): Promise<void>;
   batchCertificateIds(batchId: string): Promise<string[]>;
+
+  /** Atomically claims a new/failed chain write. started=false means confirmed or already in progress. */
+  beginChainTx(input: Pick<ChainTxRow, 'chain' | 'kind' | 'idempotencyKey'>): Promise<{ row: ChainTxRow; started: boolean }>;
+  findChainTx(idempotencyKey: string): Promise<ChainTxRow | null>;
+  updateChainTx(idempotencyKey: string, patch: Partial<Pick<ChainTxRow, 'status' | 'txHash' | 'lastError' | 'result'>>): Promise<void>;
 
   /** Makes the cache for these record types equal to `rows`: upserts them and deletes the rest, atomically. */
   replaceChainRecords(types: readonly string[], rows: CachedChainRecord[]): Promise<void>;

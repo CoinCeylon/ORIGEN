@@ -170,7 +170,7 @@ export class CardanoAdapter implements PublicRegistryPort {
     }
   }
 
-  async publish(record: RegistryRecord, signer: Signer): Promise<TxRef> {
+  async publish(record: RegistryRecord, signer: Signer, onSubmitted?: (txId: string) => Promise<void>): Promise<TxRef> {
     const safeRecord = validateRegistryRecord(record);
     if (!safeRecord) throw new Error('Cardano record failed whitelist validation');
     if (signer === 'other') throw new Error('Cannot publish with signer "other"');
@@ -193,12 +193,13 @@ export class CardanoAdapter implements PublicRegistryPort {
       .complete();
     const signed = await wallet.signTx(unsigned);
     const txId = await this.meshProvider.submitTx(signed);
-    const confirmationMs = await this.waitForConfirmation(txId);
+    await onSubmitted?.(txId);
+    const confirmationMs = await this.waitForTx(txId);
     this.options.onConfirmed?.(txId, confirmationMs);
     return { txId };
   }
 
-  private async waitForConfirmation(txId: string): Promise<number> {
+  private async waitForTx(txId: string): Promise<number> {
     const started = Date.now();
     const timeout = this.options.confirmationTimeoutMs ?? CONFIRMATION_TIMEOUT_MS;
     const interval = this.options.confirmationIntervalMs ?? CONFIRMATION_INTERVAL_MS;
@@ -217,6 +218,10 @@ export class CardanoAdapter implements PublicRegistryPort {
       await this.sleep(interval);
     }
     throw new Error(`Cardano transaction ${txId} was submitted but not confirmed before timeout`);
+  }
+
+  async waitForConfirmation(txId: string): Promise<void> {
+    await this.waitForTx(txId);
   }
 
   /** Every tx carrying label 20261, in chain order. Reused for LABEL_LIST_TTL_MS. */
@@ -317,5 +322,12 @@ export class CardanoAdapter implements PublicRegistryPort {
       if (fresh && i + 4 < rows.length) await this.sleep(250);
     }
     return chain;
+  }
+
+  async fetchFresh(types: string[]): Promise<ChainRecord[]> {
+    // Force a new label listing so records published since the last sync are visible immediately.
+    this.labelList = undefined;
+    const groups = await Promise.all(types.map((type) => this.list(type)));
+    return groups.flat().sort((a, b) => a.seq - b.seq);
   }
 }

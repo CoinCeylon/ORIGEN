@@ -99,16 +99,24 @@ export class MockPublicRegistry implements PublicRegistryPort {
 
   constructor(private readonly latencyMs = 0) {}
 
-  async publish(record: RegistryRecord, signer: Signer) {
+  async publish(record: RegistryRecord, signer: Signer, onSubmitted?: (txId: string) => Promise<void>) {
     await delay(this.latencyMs);
     const txId = fakeTx('ada');
+    await onSubmitted?.(txId);
     // structuredClone: what is on-chain can never change afterwards.
     this.records.push({ txId, signer, seq: this.records.length, record: structuredClone(record), blockTime: new Date().toISOString() });
     return { txId };
   }
 
+  async waitForConfirmation(_txId: string) {}
+
   async list(t: string) {
     return this.records.filter((r) => r.record.t === t).map((r) => structuredClone(r));
+  }
+
+  async fetchFresh(types: string[]) {
+    const included = new Set(types);
+    return this.records.filter((r) => included.has(String(r.record.t))).map((r) => structuredClone(r));
   }
 }
 

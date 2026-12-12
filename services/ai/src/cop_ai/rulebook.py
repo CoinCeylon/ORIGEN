@@ -34,6 +34,7 @@ class Rulebook(BaseModel):
     loss_allowance_bp: int = Field(alias="lossAllowanceBp", ge=0)
     districts: list[District] = Field(min_length=1)
     ai_yield_ref_kg_per_acre: list[YieldRef] = Field(alias="aiYieldRefKgPerAcre")
+    harvest_months: tuple[int, ...] | None = Field(alias="harvestMonths", default=None)
 
     @property
     def id(self) -> str:
