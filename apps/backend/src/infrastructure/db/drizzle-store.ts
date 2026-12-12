@@ -1,7 +1,8 @@
 import { and, asc, desc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
+import type { AiFlag } from '@cop/shared';
 import type {
-  BatchLink, BatchRow, CachedChainRecord, CertificateRow, ChainTxRow, DeliveryRow, ExporterRow, IssuerRow, ProducerRow, SmsRow, Store, TotalRow,
+  AlertRow, BatchLink, BatchRow, CachedChainRecord, CertificateRow, ChainTxRow, DeliveryRow, ExporterRow, IssuerRow, ProducerRow, SmsRow, Store, TotalRow,
 } from '../../application/store';
 import * as s from './schema';
 import { decryptValue, encryptValue, type EncryptedValue } from '../keystore/crypto';
@@ -17,8 +18,16 @@ const toProducer = (r: typeof s.producers.$inferSelect, key: Uint8Array): Produc
 });
 
 const toDelivery = (r: typeof s.deliveries.$inferSelect, key: Uint8Array): DeliveryRow => ({
-  ...r, deliverySecret: r.deliverySecret ? decryptSecret(r.deliverySecret, key) : null,
+  ...r,
+  deliverySecret: r.deliverySecret ? decryptSecret(r.deliverySecret, key) : null,
+  aiScore: r.aiScore === null ? null : Number(r.aiScore),
+  aiFlags: (r.aiFlags ?? []) as AiFlag[],
 }) as DeliveryRow;
+
+const toAlert = (r: typeof s.alerts.$inferSelect): AlertRow => ({
+  ...r,
+  score: Number(r.score),
+});
 
 export class DrizzleStore implements Store {
   constructor(private readonly db: Db, private readonly encryptionKey: Uint8Array) {
@@ -58,9 +67,14 @@ export class DrizzleStore implements Store {
     return Number(r?.total ?? 0);
   }
 
-  async insertDelivery(d: Omit<DeliveryRow, 'id' | 'createdAt'>) {
+  async insertDelivery(
+    d: Omit<DeliveryRow, 'id' | 'createdAt' | 'aiScore' | 'aiFlags'> & Partial<Pick<DeliveryRow, 'aiScore' | 'aiFlags'>>,
+  ) {
     const [r] = await this.db.insert(s.deliveries).values({
-      ...d, deliverySecret: d.deliverySecret === null ? null : encryptSecret(d.deliverySecret, this.encryptionKey),
+      ...d,
+      deliverySecret: d.deliverySecret === null ? null : encryptSecret(d.deliverySecret, this.encryptionKey),
+      aiScore: d.aiScore == null ? null : d.aiScore.toFixed(3),
+      aiFlags: d.aiFlags ?? [],
     }).returning();
     return toDelivery(r!, this.encryptionKey);
   }
@@ -78,8 +92,10 @@ export class DrizzleStore implements Store {
   }
 
   async updateDelivery(id: string, patch: Partial<Omit<DeliveryRow, 'id'>>) {
+    const { aiScore, ...rest } = patch;
     await this.db.update(s.deliveries).set({
-      ...patch,
+      ...rest,
+      ...(aiScore === undefined ? {} : { aiScore: aiScore === null ? null : aiScore.toFixed(3) }),
       ...(patch.deliverySecret === undefined ? {} : {
         deliverySecret: patch.deliverySecret === null ? null : encryptSecret(patch.deliverySecret, this.encryptionKey),
       }),
@@ -89,6 +105,16 @@ export class DrizzleStore implements Store {
   async listDeliveries(collectorId: string) {
     const rows = await this.db.select().from(s.deliveries)
       .where(eq(s.deliveries.collectorId, collectorId)).orderBy(desc(s.deliveries.createdAt));
+    return rows.map((r) => toDelivery(r, this.encryptionKey));
+  }
+
+  async listProducerDeliveries(producerCode: string) {
+    const rows = await this.db.select().from(s.deliveries)
+      .where(and(
+        eq(s.deliveries.producerCode, producerCode),
+        inArray(s.deliveries.status, ['pending', 'confirmed', 'recorded', 'transferred']),
+      ))
+      .orderBy(asc(s.deliveries.createdAt));
     return rows.map((r) => toDelivery(r, this.encryptionKey));
   }
 
@@ -290,5 +316,30 @@ export class DrizzleStore implements Store {
     const rows = await this.db.select().from(s.smsMessages)
       .where(eq(s.smsMessages.phone, phone)).orderBy(s.smsMessages.createdAt);
     return rows as SmsRow[];
+  }
+
+  async insertAlert(a: Omit<AlertRow, 'id' | 'reviewed' | 'reviewedBy' | 'reviewedAt' | 'createdAt'>) {
+    const [row] = await this.db.insert(s.alerts).values({
+      ...a,
+      score: a.score.toFixed(3),
+    }).returning();
+    return toAlert(row!);
+  }
+
+  async listAlerts(filter?: { reviewed?: boolean }) {
+    const query = this.db.select().from(s.alerts);
+    const rows = filter?.reviewed === undefined
+      ? await query.orderBy(desc(s.alerts.createdAt))
+      : await query.where(eq(s.alerts.reviewed, filter.reviewed)).orderBy(desc(s.alerts.createdAt));
+    return rows.map(toAlert);
+  }
+
+  async reviewAlert(id: string, reviewerId: string) {
+    const [row] = await this.db.update(s.alerts).set({
+      reviewed: true,
+      reviewedBy: reviewerId,
+      reviewedAt: new Date(),
+    }).where(eq(s.alerts.id, id)).returning();
+    return row ? toAlert(row) : null;
   }
 }

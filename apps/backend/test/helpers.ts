@@ -10,6 +10,7 @@ import { createMemoryKeyStore } from '../src/infrastructure/keystore/key-store';
 import {
   MemoryDocumentStore, MockAnomaly, MockOriginLedger, MockPublicRegistry,
 } from '../src/infrastructure/mock/mock-ports';
+import type { AnomalyPort } from '../src/application/ports';
 
 process.env.NODE_ENV = 'test';
 
@@ -38,7 +39,7 @@ export function multipart(fields: Record<string, string>, file?: { name: string;
  * No Docker needed. `flush()` waits for background jobs, like proofs.
  * `cardano: 'cached'` reads certificates through public.chain_records, as real mode does.
  */
-export async function createTestApp(opts: { cardano?: 'mock' | 'cached' } = {}) {
+export async function createTestApp(opts: { cardano?: 'mock' | 'cached'; anomaly?: AnomalyPort } = {}) {
   const pg = new PGlite();
   const db = drizzle(pg, { schema });
   await migrate(db, { migrationsFolder: MIGRATIONS_DIR });
@@ -46,12 +47,13 @@ export async function createTestApp(opts: { cardano?: 'mock' | 'cached' } = {}) 
   const jobs: Promise<void>[] = [];
   const origin = new MockOriginLedger();
   const registry = opts.cardano === 'cached' ? new CachedMockRegistry() : new MockPublicRegistry();
+  const anomaly = opts.anomaly ?? new MockAnomaly();
   const documents = new MemoryDocumentStore();
   const keyStore = await createMemoryKeyStore();
   const store = new DrizzleStore(db as unknown as Db, keyStore.dataKey);
   const app = await buildServer(loadConfig({ CHAIN_MODE: 'mock' }), {
     store,
-    ports: { origin, registry, anomaly: new MockAnomaly(), documents }, keyStore,
+    ports: { origin, registry, anomaly, documents }, keyStore,
     schedule: (_name, job) => { jobs.push(job()); },
   });
   await app.ready();
