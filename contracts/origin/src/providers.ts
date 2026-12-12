@@ -14,7 +14,8 @@ export type OriginCircuits =
   | 'registerExporter'
   | 'issueCredential'
   | 'revokeCredential'
-  | 'recordDelivery';
+  | 'recordDelivery'
+  | 'createBatch';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- as in the official example
 export type OriginProviders = MidnightProviders<any>;
 

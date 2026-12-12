@@ -3,14 +3,15 @@ import { Product, RULEBOOKS, overallResult, type BatchRequest, type CheckResult,
 import { assertTransition, computeClaims, originPreChecks, type BatchInput } from '../domain/batch-rules';
 import { DomainError } from '../domain/errors';
 import { fromHex, nullifier, toHex } from '@cop/origin/commitments';
-import { h } from '../infrastructure/hashing';
+import { batchClaims, batchFingerprintHex, batchIdHashHex } from '../infrastructure/hashing';
 import { verifyCertificates } from './certificates';
 import type { Deps } from './deps';
 import { ensureExporter } from './exporters';
 import { OriginProofError } from './ports';
 import type { BatchRow } from './store';
 
-export const batchIdHash = (batchId: string) => h('cop:bid', batchId);
+/** Hex of H('cop:bid', encodeBatchId(batchId)): the batch's key on Midnight (ADR 0005). */
+export const batchIdHash = (batchId: string): string => batchIdHashHex(batchId);
 
 async function moveTo(deps: Deps, batch: BatchRow, to: BatchRow['status'], patch: Partial<BatchRow> = {}) {
   assertTransition(batch.status, to);
@@ -92,20 +93,24 @@ export async function proveAndPublish(deps: Deps, batchId: string) {
   const claims = batch.claims as PublicClaims;
 
   // --- Midnight: createBatch -------------------------------------------------
+  // Nullifiers in slot order (batchLinks is ordered by slot); the root pads them to BATCH_SLOTS.
   const nullifiers = inputs.map((d) => {
     if (!d.deliverySecret) throw new DomainError('DELIVERY_UNKNOWN', `Delivery ${d.deliveryId} was never recorded`);
     return toHex(nullifier(fromHex(d.deliverySecret, 'deliverySecret')));
   });
-  const fingerprint = h('cop:batch', batch.batchIdHash, batch.product, batch.weightG,
-    payloadHash(claims), batch.certResultsHash ?? '', h('cop:nroot', ...[...nullifiers].sort()));
-  const districtsMask = inputs.reduce((m, d) => m | (1 << d.districtId), 0);
-  const smallholderCount = new Set(inputs.filter((d) => d.smallholder).map((d) => d.producerKey)).size;
-
   let midnightTx: string;
+  let fingerprint: string;
   try {
+    if (!batch.certResultsHash) throw new Error('Batch reached proving without a certResultsHash');
+    const circuitClaims = batchClaims(inputs);
+    fingerprint = batchFingerprintHex({
+      batchIdHash: batch.batchIdHash, product: batch.product, weightG: batch.weightG, claims: circuitClaims,
+      certResultsHash: batch.certResultsHash, nullifiers,
+    });
     ({ txId: midnightTx } = await deps.ports.origin.createBatch({
       batchIdHash: batch.batchIdHash, product: batch.product, weightG: batch.weightG, fingerprint, nullifiers,
-      producerCount: claims.producerCount, districtsMask, smallholderCount, certResultsHash: batch.certResultsHash ?? '',
+      producerCount: Number(circuitClaims.producerCount), districtsMask: Number(circuitClaims.districtsMask),
+      smallholderCount: Number(circuitClaims.smallholderCount), certResultsHash: batch.certResultsHash,
     }));
   } catch (err) {
     const code = err instanceof OriginProofError ? err.code : 'PROOF_FAILED';

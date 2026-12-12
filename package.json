@@ -15,6 +15,7 @@
     "db:down": "docker compose -f infra/docker-compose.yml down",
     "db:reset": "docker compose -f infra/docker-compose.yml down -v && docker compose -f infra/docker-compose.yml up -d postgres",
     "keys:init": "pnpm --filter @cop/backend keys:init",
+    "keys:import-demo": "pnpm --filter @cop/backend keys:import-demo",
     "chain:up": "docker compose -f infra/docker-compose.yml --profile midnight up -d",
     "chain:down": "docker compose -f infra/docker-compose.yml --profile midnight rm --stop --force midnight-node midnight-indexer proof-server",
     "chain:logs": "docker compose -f infra/docker-compose.yml --profile midnight logs -f",

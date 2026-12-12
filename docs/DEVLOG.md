@@ -2,6 +2,30 @@
 
 Newest entries at the top. One entry per notable change or decision: date, what changed, why.
 
+## 2026-12-12: N4 createBatch: real batch hashes, demo exporter, proof does not fit in memory at N = 10
+
+- The backend now computes `batchIdHash`, the nullifier root (slot order, zero-padded, never sorted),
+  the claims hash and the batch fingerprint with `@cop/origin/commitments`; the SHA-256 placeholder
+  `h()` is gone. `apps/backend/test/batch-hashes.test.ts` checks them against the compiled contract's
+  `pureCircuits`. Decisions in [ADR 0005](adr/0005-create-batch.md).
+- `pnpm contract:deploy` registers a demo exporter (`secrets/demo-exporter.hex`, `demoExporterKeyHash`
+  in `deployments/undeployed.json`) and checks it is in `exporterKeys`. Redeployed, so the contract
+  address changed. `pnpm keys:import-demo` copies the demo collector and exporter secrets into the
+  backend key store.
+- **createBatch (N = 10) could not be proved on the local network: the proof server ran out of memory
+  twice** (Docker `OOMKilled`, exit 137). Measured with `pnpm --filter @cop/origin measure:batch` on
+  an Apple M1 with 8 GB (Docker VM 7.75 GiB, 8 CPUs), proof server 9.0.2, cold for `createBatch` both
+  times (first `createBatch` proof since the container started).
+  - Run 1: killed about 100 s after the request reached the proof server.
+  - Run 2, other apps closed: killed about 70 s into the proof.
+  - The 1-slot batch never ran either: the circuit always has 10 slots, so a 1-slot batch costs the
+    same memory as a full one.
+- Setup proofs in run 2 were normal: `issueCredential` proving 14.4–17.7 s (end to end 30.7–37.9 s);
+  `recordDelivery` proving 13.5–31.0 s (end to end 29.4–48.1 s; 31.0 s was the first, cold).
+- Decision D1 fallback is triggered: N goes from 10 to 6. That changes `MAX_DELIVERIES_PER_BATCH` in
+  `packages/shared`, so it is its own shared PR, followed by the circuit and `BATCH_SLOTS` change.
+  Proof times get measured again at N = 6.
+
 ## 2026-12-10: Cardano live: per-chain switch, chain_records cache, PDF upload
 
 - `CARDANO_MODE` (mock | real, defaults to `CHAIN_MODE`) runs the real Preprod adapter while Midnight
