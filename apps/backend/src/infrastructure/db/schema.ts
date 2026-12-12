@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   bigint, boolean, char, check, date, index, integer, jsonb, numeric, pgSchema, pgTable, primaryKey, smallint, text, timestamp, uuid,
 } from 'drizzle-orm/pg-core';
+import type { AiFlag } from '@cop/shared';
 
 /** One Postgres schema per simulated organisation (design §10.1). */
 export const issuer = pgSchema('issuer');
@@ -65,6 +66,8 @@ export const deliveries = collector.table('deliveries', {
   leafIndex: integer('leaf_index'),
   midnightTx: text('midnight_tx'),
   failureCode: text('failure_code'),
+  aiScore: numeric('ai_score', { precision: 4, scale: 3 }),
+  aiFlags: jsonb('ai_flags').$type<AiFlag[]>().notNull().default([]),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [
   check('grams_positive', sql`${t.grams} > 0`),
@@ -105,6 +108,20 @@ export const chainTxs = ops.table('chain_txs', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** Anomaly and SMS-rejection alerts for GI issuers and admins (design §11.3). */
+export const alerts = ops.table('alerts', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  type: text('type').notNull(),
+  targetKind: text('target_kind').notNull(),
+  targetId: text('target_id').notNull(),
+  score: numeric('score', { precision: 4, scale: 3 }).notNull(),
+  reason: text('reason').notNull(),
+  reviewed: boolean('reviewed').notNull().default(false),
+  reviewedBy: text('reviewed_by'),
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index('alerts_reviewed_created_idx').on(t.reviewed, t.createdAt)]);
 
 /** Simulated issuers. Public key is published on Cardano (iss.reg). */
 export const issuers = issuer.table('issuers', {

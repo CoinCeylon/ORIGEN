@@ -9,6 +9,7 @@ export type OriginProgressStage = 'proving' | 'submitted' | 'finalized';
 export type OriginProgress = { stage: OriginProgressStage; circuit: string; txId?: string };
 
 import type { CredentialFields } from '@cop/origin/commitments';
+import type { ScoreDeliveryRequest, ScoreDeliveryResponse } from '@cop/shared';
 
 /** Midnight: private origin proofs (M1). Batch calls remain unavailable until their circuit lands. */
 export interface OriginLedgerPort {
@@ -75,14 +76,29 @@ export interface DocumentStorePort {
   read(id: string): Promise<Uint8Array | null>;
 }
 
+export type CheckCapacityInput = {
+  product: string;
+  districtId: number;
+  landSizeAcres: number;
+  claimedCapacityKg: number;
+};
+
+export type CheckCapacityResult = {
+  ok: boolean;
+  expectedRangeKg: [number, number];
+  reasons: string[];
+};
+
+export type ScoreDeliveryResult = ScoreDeliveryResponse & {
+  /** Present when the AI service could not be reached (e.g. 'AI unavailable'). */
+  reason?: string;
+};
+
 /** AI service: flags with reasons, never decides validity (M3). */
 export interface AnomalyPort {
-  checkCapacity(input: {
-    product: string;
-    districtId: number;
-    landSizeAcres: number;
-    claimedCapacityKg: number;
-  }): Promise<{ ok: boolean; expectedRangeKg: [number, number]; reasons: string[] }>;
+  readonly kind: 'mock' | 'real';
+  checkCapacity(input: CheckCapacityInput): Promise<CheckCapacityResult>;
+  scoreDelivery(input: ScoreDeliveryRequest): Promise<ScoreDeliveryResult>;
 }
 
 export interface Ports {
