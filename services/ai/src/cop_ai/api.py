@@ -1,5 +1,6 @@
 """HTTP API. Python uses snake_case inside; the wire format is camelCase for the TS backend."""
 
+from datetime import date
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -11,6 +12,7 @@ from cop_ai import SERVICE_NAME, __version__
 from cop_ai.capacity import MAX_RATIO, MIN_RATIO, UnknownDistrictError, check_capacity
 from cop_ai.config import rulebook_dir
 from cop_ai.rulebook import Rulebook, load_rulebooks
+from cop_ai.score import PriorDeliveryInput, score_delivery
 
 
 class CamelModel(BaseModel):
@@ -59,6 +61,35 @@ class CheckCapacityResponse(CamelModel):
     reasons: list[str]
 
 
+class PriorDeliveryItem(CamelModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
+
+    delivery_kg: Annotated[float, Field(gt=0, allow_inf_nan=False)]
+    date: date
+
+
+class ScoreDeliveryRequest(CamelModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="forbid")
+
+    producer_code: Annotated[str, Field(min_length=1)]
+    district_id: int = Field(ge=0, le=31)
+    capacity_kg: Annotated[float, Field(gt=0, allow_inf_nan=False)]
+    delivery_kg: Annotated[float, Field(gt=0, allow_inf_nan=False)]
+    date: date
+    collector_id: Annotated[str, Field(min_length=1)]
+    prior_deliveries: list[PriorDeliveryItem]
+
+
+class AiFlagResponse(CamelModel):
+    type: str
+    reason: str
+
+
+class ScoreDeliveryResponse(CamelModel):
+    score: float
+    flags: list[AiFlagResponse]
+
+
 def create_app(rulebook_folder: Path | None = None) -> FastAPI:
     """Build the app. The rulebooks are loaded once, at startup."""
     rulebooks: dict[str, Rulebook] = load_rulebooks(rulebook_folder or rulebook_dir())
@@ -103,6 +134,30 @@ def create_app(rulebook_folder: Path | None = None) -> FastAPI:
             expected_kg=result.expected_kg,
             ratio=result.ratio,
             reasons=result.reasons,
+        )
+
+    @app.post("/score-delivery", response_model=ScoreDeliveryResponse, response_model_by_alias=True)
+    def score_delivery_route(req: ScoreDeliveryRequest) -> ScoreDeliveryResponse:
+        book = rulebooks.get("cinnamon")
+        if book is None:
+            raise HTTPException(status_code=500, detail="Default rulebook 'cinnamon' not loaded.")
+        try:
+            result = score_delivery(
+                book,
+                district_id=req.district_id,
+                capacity_kg=req.capacity_kg,
+                delivery_kg=req.delivery_kg,
+                delivery_date=req.date,
+                prior_deliveries=[
+                    PriorDeliveryInput(delivery_kg=p.delivery_kg, date=p.date)
+                    for p in req.prior_deliveries
+                ],
+            )
+        except UnknownDistrictError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return ScoreDeliveryResponse(
+            score=result.score,
+            flags=[AiFlagResponse(type=f.type, reason=f.reason) for f in result.flags],
         )
 
     return app
