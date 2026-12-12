@@ -85,12 +85,14 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-compact
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @cop/origin compile:fast
       - name: Run backend tests against Postgres
         env:
           TEST_DATABASE_URL: postgres://cop:cop@localhost:5432/cop

@@ -16,5 +16,8 @@ export const issuerSecret = (deps: Deps, issuerId: string) =>
 export const collectorSecret = (deps: Deps, collectorId: string) =>
   secret(deps, `compact.collector.${collectorId}`, 'compact.collector');
 
+export const exporterSecret = (deps: Deps, exporterId: string) =>
+  secret(deps, `compact.exporter.${exporterId}`, 'compact.exporter');
+
 /** Key store name of a producer's grower secret (ADR 0003 D9: the backend holds it). */
 export const growerSecretName = (producerCode: string) => `compact.grower.${producerCode}`;
