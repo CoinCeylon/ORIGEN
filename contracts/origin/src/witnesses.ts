@@ -2,15 +2,19 @@
 // Private state is call-scoped: before each call the caller writes exactly the secrets that call
 // needs, and clears them afterwards. Durable secrets live elsewhere (key store / Postgres), never here.
 import type { MerkleTreePath, WitnessContext } from '@midnight-ntwrk/compact-runtime';
-import type { CredentialFields, Ledger, Witnesses } from '../managed/origin/contract/index.js';
+import type { BatchSlot, CredentialFields, Ledger, Witnesses } from '../managed/origin/contract/index.js';
 
-export type { CredentialFields };
+import { BATCH_SLOTS } from './commitments.js';
+
+export type { BatchSlot, CredentialFields };
 
 export type OriginPrivateState = {
   /** 32-byte admin secret; adminKey(adminSecret) must equal the ledger's adminKeyHash. */
   readonly adminSecret?: Uint8Array;
   /** 32-byte issuer secret; issuerKey(issuerSecret) must be in issuerKeys. */
   readonly issuerSecret?: Uint8Array;
+  /** 32-byte exporter secret; exporterKey(exporterSecret) must be registered. */
+  readonly exporterSecret?: Uint8Array;
   /** Credential opening: the committed fields (issueCredential, revokeCredential). */
   readonly credential?: CredentialFields;
   /** 32-byte salt of credCommit. */
@@ -34,6 +38,9 @@ export type OriginPrivateState = {
   readonly dayNumber?: bigint;
   /** 32-byte random delivery secret (§6.2); later used for the nullifier. */
   readonly deliverySecret?: Uint8Array;
+  // ---- createBatch ----
+  /** Exactly BATCH_SLOTS (10) slots; padding slots carry used = false and any well-typed values. */
+  readonly batchSlots?: readonly BatchSlot[];
 };
 
 export const emptyPrivateState: OriginPrivateState = {};
@@ -65,4 +72,10 @@ export const witnesses: Witnesses<OriginPrivateState> = {
   grams: ({ privateState }: Ctx) => [privateState, present('grams', privateState.grams)],
   dayNumber: ({ privateState }: Ctx) => [privateState, present('dayNumber', privateState.dayNumber)],
   deliverySecret: ({ privateState }: Ctx) => [privateState, bytes32('deliverySecret', privateState.deliverySecret)],
+  exporterSecret: ({ privateState }: Ctx) => [privateState, bytes32('exporterSecret', privateState.exporterSecret)],
+  batchSlots: ({ privateState }: Ctx) => {
+    const slots = present('batchSlots', privateState.batchSlots);
+    if (slots.length !== BATCH_SLOTS) throw new Error(`batchSlots must have ${BATCH_SLOTS} slots, got ${slots.length}`);
+    return [privateState, [...slots]];
+  },
 };

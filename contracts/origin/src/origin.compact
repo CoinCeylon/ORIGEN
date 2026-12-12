@@ -3,7 +3,7 @@
 //
 // N1: full §7.1 ledger state + admin circuits (setYear, registerIssuer, registerCollector,
 // registerExporter). N2: issueCredential, revokeCredential (docs/adr/0002-credentials.md).
-// N3: recordDelivery (docs/adr/0003-record-delivery.md). Batch circuits come later.
+// N3: recordDelivery (docs/adr/0003-record-delivery.md). N4: createBatch (§7.2, §7.3).
 //
 // Authorisation (§7.3): there is no msg.sender. A caller proves knowledge of a secret whose
 // domain-separated hash is on the ledger. Key hashes are
@@ -44,6 +44,26 @@ export struct CredentialFields {
   growerPk: Bytes<32>;
 }
 
+// Private opening of one fixed batch slot. Padding slots are marked unused; their contents are
+// ignored by the circuit. The witness index is supplied by the circuit's statically bounded loop.
+export struct BatchSlot {
+  used: Boolean;
+  deliverySecret: Bytes<32>;
+  grams: Uint<64>;
+  day: Uint<16>;
+  collectorKeyHash: Bytes<32>;
+  deliveryPath: MerkleTreePath<12, Bytes<32>>;
+  credential: CredentialFields;
+  credentialSalt: Bytes<32>;
+  credentialPath: MerkleTreePath<10, Bytes<32>>;
+}
+
+export struct BatchClaims {
+  producerCount: Uint<8>;
+  districtsMask: Uint<32>;
+  smallholderCount: Uint<8>;
+}
+
 // ---- Ledger state (§7.1) ----
 export sealed ledger adminKeyHash: Bytes<32>;                   // set once by the constructor
 export ledger currentYear: Uint<16>;                            // credential period; set by admin
@@ -72,6 +92,8 @@ witness newTotalSalt(): Bytes<32>;
 witness grams(): Uint<64>;
 witness dayNumber(): Uint<16>;                  // days since 2026-01-01 (ADR 0003 D7)
 witness deliverySecret(): Bytes<32>;
+witness exporterSecret(): Bytes<32>;
+witness batchSlots(): Vector<10, BatchSlot>;    // createBatch; padding slots have used = false
 
 // ---- Key derivation (pure: callable off-chain from the compiled JS as pureCircuits.*) ----
 export pure circuit adminKey(sk: Bytes<32>): Bytes<32> {
@@ -122,6 +144,60 @@ export pure circuit deliveryCommit(
 ): Bytes<32> {
   return persistentHash<[Bytes<32>, Bytes<32>, Bytes<32>, Bytes<32>, Uint<64>, Uint<16>, Bytes<32>]>(
     [pad(32, "cop:dlv"), deliverySecret, pk, cc, grams, day, ck]);
+}
+
+// H('cop:nul', deliverySecret) (§6.2). Unlinkable to the delivery commitment without deliverySecret.
+export pure circuit nullifier(deliverySecret: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([pad(32, "cop:nul"), deliverySecret]);
+}
+
+// H('cop:bid', batchIdCode); batchIdCode = SHA-256(UTF-8("cop:bid:" + batchId)), computed off-chain
+// like producerCode, so batch IDs of any length fit a Bytes<32>.
+export pure circuit batchIdHash(batchIdCode: Bytes<32>): Bytes<32> {
+  return persistentHash<Vector<2, Bytes<32>>>([pad(32, "cop:bid"), batchIdCode]);
+}
+
+// H('cop:nroot', n0..n9): the ten nullifiers in slot order; unused slots contribute 32 zero bytes.
+export pure circuit batchNullifierRoot(nullifiers: Vector<10, Bytes<32>>): Bytes<32> {
+  return persistentHash<[Bytes<32>, Vector<10, Bytes<32>>]>([pad(32, "cop:nroot"), nullifiers]);
+}
+
+export pure circuit batchClaimsHash(claims: BatchClaims): Bytes<32> {
+  return persistentHash<[Bytes<32>, BatchClaims]>([pad(32, "cop:claims"), claims]);
+}
+
+export pure circuit batchFingerprint(
+  batchIdHash: Bytes<32>, product: Uint<8>, weightG: Uint<64>, claims: BatchClaims,
+  certResultsHash: Bytes<32>, nullifiersRoot: Bytes<32>
+): Bytes<32> {
+  return persistentHash<[Bytes<32>, Bytes<32>, Uint<8>, Uint<64>, Bytes<32>, Bytes<32>, Bytes<32>]>([
+    pad(32, "cop:batch"), batchIdHash, product, weightG, batchClaimsHash(claims), certResultsHash, nullifiersRoot
+  ]);
+}
+
+export pure circuit productBytes(product: Uint<8>): Bytes<32> {
+  if (product == 0) return pad(32, "cinnamon");
+  return pad(32, "pepper");
+}
+
+// Constant tables for the batch loops (Compact has no top-level constants).
+pure circuit slotIndexes(): Vector<10, Uint<8>> {
+  return [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+}
+
+pure circuit districtIds(): Vector<32, Uint<8>> {
+  return [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31];
+}
+
+pure circuit districtBits(): Vector<32, Uint<32>> {
+  return [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576, 2097152, 4194304, 8388608, 16777216, 33554432, 67108864, 134217728, 268435456, 536870912, 1073741824, 2147483648];
+}
+
+// Compact has no shift operator: 2^districtId by table lookup (district ids 0..31, ADR 0002 D2).
+// issueCredential enforces districtId < 32; any larger id would map to 0.
+export pure circuit districtBit(districtId: Uint<8>): Uint<32> {
+  return fold((bit: Uint<32>, p: Uint<32>, d: Uint<8>): Uint<32> => (d == districtId ? p : bit),
+    0 as Uint<32>, districtBits(), districtIds());
 }
 
 // The comparison stays inside the circuit; only its success is public (no disclose needed).
@@ -230,4 +306,111 @@ export circuit recordDelivery(dc: Bytes<32>, pk: Bytes<32>, newTotalCommit: Byte
   assert(!deliveries.isFull(), "deliveries full");
   deliveries.insert(disclose(dc));
   producerTotals.insert(pkPub, disclose(newTotalCommit));
+}
+
+// ---- Batch circuit (N = 10; design §7.2, §7.3) ----
+// The slots are read once through a single witness call and every check works on that one
+// vector: a witness answers whatever the prover wants, so reading a slot twice would let a
+// prover give different answers to different checks (e.g. used = false only for the pairwise
+// uniqueness check).
+//
+// Disclosure: the used flags guard ledger operations (checkRoot, Set.member, Set.insert), so
+// which slots are used becomes public. That adds nothing: the nullifiers inserted into spent
+// already show how many deliveries the batch spends. The backend fills slots 0..k-1 in order.
+//
+// Public transcript per used slot: the deliveries root, the credentials root, the credential's
+// revocation code and the nullifier (same trade-off as recordDelivery, ADR 0003).
+export circuit createBatch(
+  batchIdHash: Bytes<32>, product: Uint<8>, weightG: Uint<64>, lossBp: Uint<16>,
+  claims: BatchClaims, certResultsHash: Bytes<32>, fingerprint: Bytes<32>
+): [] {
+  const exporterKeyPub = disclose(exporterKey(exporterSecret()));
+  assert(exporterKeys.member(exporterKeyPub), "exporter not registered");
+  assert(product <= 1, "WRONG_PRODUCT");
+  assert(lossBp <= 10000, "invalid loss allowance");
+  assert(weightG > 0, "batch weight must be positive");
+  const batchIdPub = disclose(batchIdHash);
+  assert(!batches.member(batchIdPub), "batch already exists");
+
+  const slots = batchSlots();
+  const pks = map((s: BatchSlot): Bytes<32> => producerKey(s.credential.producerCode, s.credential.periodYear), slots);
+  const nuls = map((s: BatchSlot): Bytes<32> => s.used ? nullifier(s.deliverySecret) : default<Bytes<32>>, slots);
+
+  // Per-slot membership checks. Every check is guarded by the used flag (§7.3 padding).
+  for (const i of 0..10) {
+    const s = slots[i];
+    if (disclose(s.used)) {
+      const c = s.credential;
+      const cc = credCommit(c, s.credentialSalt);
+      assert(s.deliveryPath.leaf == deliveryCommit(s.deliverySecret, pks[i], cc, s.grams, s.day, s.collectorKeyHash),
+        "delivery path leaf mismatch");
+      assert(deliveries.checkRoot(disclose(merkleTreePathRoot<12, Bytes<32>>(s.deliveryPath))), "DELIVERY_UNKNOWN");
+      assert(s.credentialPath.leaf == cc, "credential path leaf mismatch");
+      assert(credentials.checkRoot(disclose(merkleTreePathRoot<10, Bytes<32>>(s.credentialPath))), "credential not in tree");
+      assert(!revoked.member(disclose(revocationCode(cc))), "CREDENTIAL_REVOKED");
+      assert(c.product == product, "WRONG_PRODUCT");
+      assert(c.giEligible, "NOT_GI_ELIGIBLE");
+      assert(!spent.member(disclose(nuls[i])), "DELIVERY_REUSED");
+    }
+  }
+
+  // Pairwise uniqueness of nullifiers within the batch (45 comparisons).
+  for (const i of 0..10) {
+    for (const j of 0..10) {
+      if (j < i && slots[i].used && slots[j].used) {
+        assert(nuls[i] != nuls[j], "DELIVERY_REUSED");
+      }
+    }
+  }
+
+  const usedCount = fold((n: Uint<8>, s: BatchSlot): Uint<8> => (s.used ? n + 1 : n) as Uint<8>, 0 as Uint<8>, slots);
+  assert(usedCount > 0, "empty batch");
+
+  // Weight balance (§7.2): Σgrams × (10000 − lossBp) ≥ weightG × 10000. The sum widens beyond
+  // Uint<64> instead of overflowing, so no range guard is needed.
+  const totalGrams = fold((t: Uint<68>, s: BatchSlot): Uint<68> => (s.used ? t + s.grams : t) as Uint<68>,
+    0 as Uint<68>, slots);
+  assert(totalGrams * (10000 - lossBp) >= weightG * 10000, "WEIGHT_IMBALANCE");
+
+  // Claims (§7.3): a slot counts as a new producer (or district) when no earlier used slot has
+  // the same producerKey (or districtId). The producer keys never leave the circuit.
+  const firstProducer = map((s: BatchSlot, i: Uint<8>): Boolean =>
+    s.used && !fold((seen: Boolean, o: BatchSlot, pk: Bytes<32>, j: Uint<8>): Boolean =>
+      seen || (j < i && o.used && pk == pks[i]), false, slots, pks, slotIndexes()),
+    slots, slotIndexes());
+  const firstDistrict = map((s: BatchSlot, i: Uint<8>): Boolean =>
+    s.used && !fold((seen: Boolean, o: BatchSlot, j: Uint<8>): Boolean =>
+      seen || (j < i && o.used && o.credential.districtId == s.credential.districtId), false, slots, slotIndexes()),
+    slots, slotIndexes());
+  const producerCount = fold((n: Uint<8>, first: Boolean): Uint<8> => (first ? n + 1 : n) as Uint<8>,
+    0 as Uint<8>, firstProducer);
+  const smallholderCount = fold((n: Uint<8>, first: Boolean, s: BatchSlot): Uint<8> =>
+    (first && s.credential.smallholder ? n + 1 : n) as Uint<8>, 0 as Uint<8>, firstProducer, slots);
+  // Distinct districts contribute distinct powers of two, so the sum is the bitmask and fits Uint<32>.
+  const districtsMask = fold((m: Uint<32>, first: Boolean, s: BatchSlot): Uint<32> =>
+    (first ? m + districtBit(s.credential.districtId) : m) as Uint<32>, 0 as Uint<32>, firstDistrict, slots);
+  assert(claims.producerCount == producerCount, "claims mismatch");
+  assert(claims.districtsMask == districtsMask, "claims mismatch");
+  assert(claims.smallholderCount == smallholderCount, "claims mismatch");
+
+  const root = batchNullifierRoot(nuls);
+  assert(batchFingerprint(batchIdHash, product, weightG, claims, certResultsHash, root) == fingerprint,
+    "fingerprint mismatch");
+
+  // Ledger effect (§7.2): spend every used nullifier, then store the public batch record.
+  for (const i of 0..10) {
+    if (disclose(slots[i].used)) {
+      spent.insert(disclose(nuls[i]));
+    }
+  }
+  batches.insert(batchIdPub, BatchRecord {
+    fingerprint: disclose(fingerprint),
+    product: productBytes(disclose(product)),
+    weightG: disclose(weightG),
+    producerCount: disclose(claims.producerCount),
+    districtsMask: disclose(claims.districtsMask),
+    smallholderCount: disclose(claims.smallholderCount),
+    certResultsHash: disclose(certResultsHash),
+    exporterKeyHash: exporterKeyPub
+  });
 }
