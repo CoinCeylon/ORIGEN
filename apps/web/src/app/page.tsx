@@ -43,7 +43,7 @@ export default function Landing() {
             certificates themselves. Growers&apos; names, farm sizes and sales stay off the record.
           </p>
           <div className="mt-7 flex flex-wrap gap-3">
-            <Link href="/verify" className={`${btn} bg-ink text-white hover:bg-ink-2`}>Verify a batch</Link>
+            <Link href="/verify" className={`${btn} bg-brand text-white hover:bg-brand-dark`}>Verify a batch</Link>
             <Link href="/demo" className={`${btn} border border-line bg-white text-ink hover:bg-paper`}>Open demo console</Link>
           </div>
         </div>

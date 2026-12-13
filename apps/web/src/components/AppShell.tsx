@@ -83,17 +83,17 @@ function Sidebar({ path }: { path: string }) {
   const openAlerts = useQuery({ ...alertsQuery(false, canSeeAlerts), refetchInterval: 15_000 });
   const openCount = canSeeAlerts ? openAlerts.data?.length ?? 0 : 0;
   return (
-    <aside className="flex flex-col gap-5 bg-ink px-4 py-5 text-white print:hidden md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0">
+    <aside className="flex flex-col gap-5 bg-brand px-4 py-5 text-white print:hidden md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0">
       <Link href={DEMO_HREF} className={`flex items-center gap-2.5 rounded px-1 ${focusRing}`}>
         <BrandMark size={28} tone="light" />
         <span className="font-display text-lg font-semibold">Origin Proof</span>
       </Link>
 
       {/* Static until U2 adds the product switcher. */}
-      <div className="rounded-[10px] bg-ink-2 px-3 py-2.5">
-        <p className="text-[11px] text-white/60">Product</p>
+      <div className="rounded-[10px] bg-brand-dark px-3 py-2.5">
+        <p className="text-[11px] text-white/75">Product</p>
         <p className="text-sm font-semibold">Ceylon Cinnamon</p>
-        <p className="text-[11px] text-white/60">Rulebook v1, season 2026</p>
+        <p className="text-[11px] text-white/75">Rulebook v1, season 2026</p>
       </div>
 
       <nav aria-label="Portal" className="flex flex-row flex-wrap gap-1 text-sm md:flex-col">
@@ -101,7 +101,7 @@ function Sidebar({ path }: { path: string }) {
           const active = isActive(path, l.href);
           return (
             <Link key={l.href + l.label} href={l.href} aria-current={active ? 'page' : undefined}
-              className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 ${focusRing} ${active ? 'bg-white font-semibold text-ink' : 'text-white/80 hover:bg-white/10 hover:text-white'}`}>
+              className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 ${focusRing} ${active ? 'bg-white font-semibold text-ink' : 'text-white/90 hover:bg-white/15 hover:text-white'}`}>
               <span>{l.label}</span>
               {l.href === '/alerts' && openCount > 0 && (
                 <span className="rounded-full bg-saffron-soft px-1.5 text-[11px] font-semibold text-saffron-dark">
@@ -113,10 +113,10 @@ function Sidebar({ path }: { path: string }) {
         })}
       </nav>
 
-      <div className="mt-auto text-[11px] leading-5 text-white/60" role="status">
+      <div className="mt-auto text-[11px] leading-5 text-white/80" role="status">
         {health.data ? (
           <div data-testid="backend-health">
-            <p className="text-white/80"><span aria-hidden className="text-leaf-100">● </span>Backend connected</p>
+            <p className="text-white"><span aria-hidden className="text-leaf-100">● </span>Backend connected</p>
             <p>Midnight: {health.data.chain.midnight} · Cardano: {health.data.chain.cardano}</p>
           </div>
         ) : (
