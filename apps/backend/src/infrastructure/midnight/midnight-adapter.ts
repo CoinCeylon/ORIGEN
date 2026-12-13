@@ -20,7 +20,9 @@ const LOCAL_NETWORK = 'undeployed';
 type DeploymentFile = { network: string; contractAddress: string };
 
 async function contractAddress(config: Config): Promise<string> {
-  if (config.MIDNIGHT_CONTRACT_ADDRESS) return config.MIDNIGHT_CONTRACT_ADDRESS;
+  if (config.MIDNIGHT_NETWORK !== LOCAL_NETWORK && config.MIDNIGHT_CONTRACT_ADDRESS) {
+    return config.MIDNIGHT_CONTRACT_ADDRESS;
+  }
   const file = path.join(repoRoot, 'contracts', 'origin', 'deployments', `${config.MIDNIGHT_NETWORK}.json`);
   let deployment: DeploymentFile;
   try {

@@ -19,6 +19,9 @@ liveDescribe('Midnight local live adapter', () => {
     const config = loadConfig({ ...process.env, MIDNIGHT_MODE: 'real', MIDNIGHT_NETWORK: 'undeployed' });
     const adapter = await MidnightAdapter.fromConfig(config, await createMemoryKeyStore());
     closeAdapter = () => adapter.close();
+    adapter.onProgress((event) => {
+      console.log(`Midnight ${event.stage}: ${event.circuit}${event.txId ? ` ${event.txId}` : ''}`);
+    });
 
     const issuerSecret = cm.randomSalt();
     await adapter.registerKey({ issuerSecret });

@@ -2,7 +2,7 @@
 // backend consumes the pinned Midnight.js dependency set without duplicating SDK versions.
 import { WebSocket } from 'ws';
 import pino from 'pino';
-import { findDeployedContract } from '@midnightntwrk/midnight-js-contracts';
+import { submitCallTx } from '@midnightntwrk/midnight-js-contracts';
 import { ContractState, type ContractAddress } from '@midnightntwrk/midnight-js-protocol/v9/compact-runtime';
 import { buildProviders, type OriginCircuits } from './providers.js';
 import { buildWallet, syncWallet, toEnvironment } from './wallet.js';
@@ -82,16 +82,6 @@ export async function connectOriginRuntime(options: OriginRuntimeOptions): Promi
     });
     const observedProviders = { ...providers, proofProvider, midnightProvider };
     const contractAddress = options.contractAddress as ContractAddress;
-    const joined = await findDeployedContract(observedProviders, {
-      compiledContract: CompiledOriginContract,
-      contractAddress,
-      privateStateId: PRIVATE_STATE_ID,
-      initialPrivateState: emptyPrivateState,
-      circuitIds: [
-        'registerIssuer', 'registerCollector', 'registerExporter',
-        'issueCredential', 'revokeCredential', 'recordDelivery', 'createBatch',
-      ],
-    });
     const stateStore = providers.privateStateProvider.forContract(contractAddress);
 
     const readLedger = async () => {
@@ -100,8 +90,22 @@ export async function connectOriginRuntime(options: OriginRuntimeOptions): Promi
       return ledger(state.contractState.deserialize({ v9: ContractState }).data);
     };
 
-    // Validate the address now so the backend fails at startup, not on the first user request.
-    await readLedger();
+    // Contract deployment and indexer publication are separate steps. Retry briefly so a fresh
+    // redeployment is usable even when the wallet sync finishes before the indexer catches up.
+    const deadline = Date.now() + 120_000;
+    let indexed = false;
+    while (Date.now() < deadline) {
+      try {
+        await readLedger();
+        indexed = true;
+        break;
+      } catch {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    }
+    if (!indexed) {
+      throw new Error('Midnight contract is not indexed at the configured address');
+    }
 
     return {
       contractAddress: options.contractAddress,
@@ -114,9 +118,13 @@ export async function connectOriginRuntime(options: OriginRuntimeOptions): Promi
         activeCircuit = circuitId;
         try {
           await stateStore.set(PRIVATE_STATE_ID, privateState);
-          const call = (joined.callTx as Record<string, (...circuitArgs: never[]) => Promise<{ public: { txId: string } }>>)[circuitId];
-          if (!call) throw new Error(`Circuit ${circuitId} was not joined`);
-          const result = await call(...args as never[]);
+          const result = await submitCallTx(observedProviders, {
+            compiledContract: CompiledOriginContract,
+            contractAddress,
+            privateStateId: PRIVATE_STATE_ID,
+            circuitId,
+            args: args as never,
+          });
           emit({ stage: 'finalized', circuit: circuitId, txId: result.public.txId });
           return result.public.txId;
         } finally {
