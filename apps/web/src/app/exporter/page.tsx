@@ -4,6 +4,8 @@ import Link from 'next/link';
 import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
+import { useProduct } from '@/lib/ProductContext';
+import { useRulebook } from '@/lib/useRulebook';
 import { CheckRow } from '@/components/CheckRow';
 import { RoleGate } from '@/components/RoleGate';
 import { Button, Card, EmptyState, ErrorText, Field, Input, LoadingState, Tx, focusRing, kg } from '@/components/ui';
@@ -40,6 +42,8 @@ function Timeline({ status }: { status: string }) {
 }
 
 export default function ExporterPage() {
+  const { product } = useProduct();
+  const rulebook = useRulebook();
   const qc = useQueryClient();
   const available = useQuery({ queryKey: ['available'], queryFn: api.availableDeliveries });
   const certs = useQuery({ queryKey: ['held-certs'], queryFn: api.heldCertificates });
@@ -56,11 +60,13 @@ export default function ExporterPage() {
   });
 
   const inputG = (available.data ?? []).filter((d) => picked.includes(d.deliveryId)).reduce((a, d) => a + d.grams, 0);
-  const maxKg = Math.floor(inputG * 0.95) / 1000;
+  const maxDeliveries = rulebook.data?.maxDeliveriesPerBatch ?? 0;
+  const lossAllowanceBp = rulebook.data?.lossAllowanceBp ?? 0;
+  const maxKg = Math.floor(inputG * (10_000 - lossAllowanceBp) / 10_000) / 1000;
 
   const submit = useMutation({
     mutationFn: async () => {
-      await api.createBatch({ batchId, product: 'cinnamon', weightG: Math.round(Number(weightKg || maxKg) * 1000), destination: 'DE', deliveryIds: picked, certificateIds: certIds });
+      await api.createBatch({ batchId, product, weightG: Math.round(Number(weightKg || maxKg) * 1000), destination: 'DE', deliveryIds: picked, certificateIds: certIds });
       await api.submitBatch(batchId);
       return batchId;
     },
@@ -79,7 +85,7 @@ export default function ExporterPage() {
   return (
     <RoleGate roles={['exporter']}>
       <div className="grid gap-6 lg:grid-cols-[1fr_1fr]">
-        <Card title="1. Choose deliveries (max 10)">
+        <Card title={`1. Choose deliveries (max ${maxDeliveries})`}>
           {available.isLoading ? (
             <LoadingState label="Loading purchased deliveries…" />
           ) : available.error ? (
@@ -93,7 +99,7 @@ export default function ExporterPage() {
                     type="checkbox"
                     className={`rounded ${focusRing}`}
                     checked={picked.includes(d.deliveryId)}
-                    disabled={!picked.includes(d.deliveryId) && picked.length >= 10}
+                    disabled={!rulebook.data || (!picked.includes(d.deliveryId) && picked.length >= maxDeliveries)}
                     onChange={() => toggle(picked, setPicked, d.deliveryId)}
                     aria-label={d.deliveryCode}
                   />
@@ -106,7 +112,7 @@ export default function ExporterPage() {
           ) : (
             <EmptyState message="No purchased deliveries. Ask the collector to sell you some." />
           )}
-          <p className="mt-3 text-sm text-stone-600">Inputs: <b>{kg(inputG)}</b> · Max export weight after 5% loss: <b>{maxKg} kg</b></p>
+          <p className="mt-3 text-sm text-stone-600">Inputs: <b>{kg(inputG)}</b> · Max export weight after {lossAllowanceBp / 100}% loss: <b>{maxKg} kg</b></p>
         </Card>
 
         <Card title="2. Attach certificates">
@@ -140,10 +146,10 @@ export default function ExporterPage() {
               <Field label="Batch ID"><Input data-testid="batch-id-input" value={batchId} onChange={(e) => setBatchId(e.target.value)} /></Field>
               <Field label="Export weight (kg)" hint={`Leave empty for ${maxKg} kg`}><Input data-testid="batch-weight-input" type="number" step="0.001" value={weightKg} onChange={(e) => setWeightKg(e.target.value)} /></Field>
             </div>
-            <Button data-testid="batch-submit" type="submit" className="mt-4 w-full" disabled={!picked.length || submit.isPending}>
+            <Button data-testid="batch-submit" type="submit" className="mt-4 w-full" disabled={!rulebook.data || !picked.length || submit.isPending}>
               {submit.isPending ? 'Submitting batch…' : 'Build, prove and publish batch'}
             </Button>
-            <ErrorText error={submit.error} />
+          <ErrorText error={submit.error ?? rulebook.error} />
           </form>
         </Card>
 
