@@ -8,6 +8,9 @@
   --color-ink: #1f2a44;
   --color-ink-2: #34405c;
   --color-ink-soft: #e8ebf2;
+  /* Brand green: sidebar and primary buttons. */
+  --color-brand: #3b6b5c;
+  --color-brand-dark: #2f574a;
   --color-quill: #8a3b12;
   --color-quill-dark: #6b2d0d;
   --color-quill-soft: #f3e6dc;

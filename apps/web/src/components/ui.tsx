@@ -24,7 +24,7 @@ export function Card({ title, children, aside }: { title?: string; children: Rea
 
 export function Button({ variant = 'primary', className = '', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'publish' | 'ghost' | 'danger' }) {
   const styles = {
-    primary: 'bg-ink text-white hover:bg-ink-2 disabled:bg-stone-300',
+    primary: 'bg-brand text-white hover:bg-brand-dark disabled:bg-stone-300',
     publish: 'bg-quill text-white hover:bg-quill-dark disabled:bg-stone-300',
     ghost: 'border border-line bg-white text-ink hover:bg-paper disabled:text-stone-400',
     danger: 'border border-chili/40 bg-white text-chili hover:bg-chili-soft',

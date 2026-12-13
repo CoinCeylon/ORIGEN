@@ -75,7 +75,7 @@ export default function AlertsPage() {
           {tabs.map((t) => (
             <button key={t.key} type="button" role="tab" data-testid={t.testid} aria-selected={tab === t.key}
               onClick={() => setTab(t.key)}
-              className={`rounded-full px-3 py-1 text-xs font-semibold transition ${focusRing} ${tab === t.key ? 'bg-ink text-white' : 'bg-ink-soft text-ink-2 hover:bg-line'}`}>
+              className={`rounded-full px-3 py-1 text-xs font-semibold transition ${focusRing} ${tab === t.key ? 'bg-brand text-white' : 'bg-ink-soft text-ink-2 hover:bg-line'}`}>
               {t.label}{t.count !== undefined && ` (${t.count})`}
             </button>
           ))}
