@@ -2,21 +2,47 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import QRCode from 'qrcode';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { REASON_TEXT, type CertificateRequirement, type ReasonCode } from '@cop/shared';
 import { api } from '@/lib/api';
 import { useProduct } from '@/lib/ProductContext';
 import { useRulebook } from '@/lib/useRulebook';
 import { CheckRow } from '@/components/CheckRow';
 import { RoleGate } from '@/components/RoleGate';
-import { Button, Card, EmptyState, ErrorText, Field, Input, LoadingState, Select, Tx, focusRing, kg } from '@/components/ui';
+import { Button, Card, EmptyState, ErrorText, Field, Input, LoadingState, Select, TxLink, focusRing, kg } from '@/components/ui';
 
-const TIMELINE = ['validating', 'proving', 'midnight_recorded', 'publishing', 'published'] as const;
-const LABEL: Record<string, string> = {
-  validating: 'Checking rules', proving: 'Creating proof on Midnight', midnight_recorded: 'Midnight recorded',
-  publishing: 'Publishing on Cardano', published: 'Published',
-};
+const TIMELINE = [
+  'Rules checked',
+  'Certificates checked',
+  'Proving on Midnight',
+  'Recorded on Midnight',
+  'Published on Cardano',
+] as const;
 const DONE = new Set(['published', 'rejected', 'failed_proof', 'failed_publish']);
+
+const STATUS_INDEX: Record<string, number> = {
+  validating: 0,
+  proving: 2,
+  midnight_recorded: 3,
+  publishing: 4,
+  publish_retry: 4,
+  published: 5,
+  rejected: 0,
+  failed_proof: 2,
+  failed_publish: 4,
+};
+const FAILURE_STATUSES = new Set(['rejected', 'failed_proof', 'failed_publish']);
+const STATUS_COPY: Record<string, string> = {
+  validating: 'Checking the selected deliveries, batch weight, and certificate requirements.',
+  proving: 'A zero-knowledge proof is being made that every delivery is recorded, grower-confirmed, unused, and within producer capacity, and that the deliveries support this batch weight after processing loss.',
+  midnight_recorded: 'The origin proof is recorded on Midnight. The public batch certificate is being prepared.',
+  publishing: 'The signed batch certificate is being published to Cardano.',
+  publish_retry: 'Cardano publication is being retried. Your batch is still processing.',
+  published: 'The batch is published. Buyers can now check its origin proof and certificates.',
+  rejected: 'The batch did not pass its checks. Review the reason, update the batch, and try again.',
+  failed_proof: 'Midnight could not create the origin proof. Review the reason before trying again.',
+  failed_publish: 'The origin proof was created, but the batch certificate could not be published. Review the reason before trying again.',
+};
 
 function certificateName(type: string) {
   const names: Record<string, string> = {
@@ -32,22 +58,22 @@ function requirementName(requirement: CertificateRequirement) {
 }
 
 function Timeline({ status }: { status: string }) {
-  const effectiveStatus = status === 'publish_retry' ? 'publishing' : status;
-  const idx = TIMELINE.indexOf(effectiveStatus as (typeof TIMELINE)[number]);
+  const idx = STATUS_INDEX[status] ?? 0;
+  const failed = FAILURE_STATUSES.has(status);
   return (
     <ol className="flex flex-wrap gap-2 text-xs">
       {TIMELINE.map((s, i) => {
-        const done = i < idx || status === 'published';
+        const done = status === 'published' || (!failed && i < idx);
         const active = !done && i === idx;
         return (
           <li
             key={s}
             className={`inline-flex items-center gap-1 rounded-full px-3 py-1 ${
-              done ? 'bg-leaf-100 text-leaf-700' : active ? 'animate-pulse bg-amber-100 text-amber-800' : 'bg-stone-100 text-stone-500'
+              failed && active ? 'bg-red-100 text-red-800' : done ? 'bg-leaf-100 text-leaf-700' : active ? 'animate-pulse bg-amber-100 text-amber-800' : 'bg-stone-100 text-stone-500'
             }`}
           >
-            <span aria-hidden>{done ? '✓' : active ? '◷' : '•'}</span>
-            <span>{LABEL[s]}</span>
+            <span aria-hidden>{failed && active ? '✕' : done ? '✓' : active ? '◷' : '•'}</span>
+            <span>{s}{status === 'publish_retry' && active ? ' · retrying' : ''}</span>
           </li>
         );
       })}
@@ -68,6 +94,8 @@ export default function ExporterPage() {
   const [weightKg, setWeightKg] = useState('');
   const [tracking, setTracking] = useState<string | null>(null);
   const [qr, setQr] = useState<string | null>(null);
+  const provingStartedAt = useRef<number | null>(null);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
 
   useEffect(() => {
     setPicked([]);
@@ -91,6 +119,21 @@ export default function ExporterPage() {
     queryKey: ['batch', tracking], queryFn: () => api.batch(tracking!), enabled: !!tracking,
     refetchInterval: (q) => (q.state.data && DONE.has(q.state.data.status) ? false : 800),
   });
+  const published = batch.data?.status === 'published';
+  const verify = useQuery({
+    queryKey: ['verify', tracking],
+    queryFn: () => api.verify(tracking!),
+    enabled: !!tracking && published,
+  });
+
+  useEffect(() => {
+    if (batch.data?.status !== 'proving') return;
+    if (provingStartedAt.current === null) provingStartedAt.current = Date.now();
+    const updateElapsed = () => setElapsedSeconds(Math.floor((Date.now() - provingStartedAt.current!) / 1000));
+    updateElapsed();
+    const timer = window.setInterval(updateElapsed, 1000);
+    return () => window.clearInterval(timer);
+  }, [batch.data?.status]);
 
   const selectedDeliveries = (available.data ?? []).filter((d) => picked.includes(d.deliveryId));
   const inputG = selectedDeliveries.reduce((a, d) => a + d.grams, 0);
@@ -121,9 +164,26 @@ export default function ExporterPage() {
   const toggle = (list: string[], set: (v: string[]) => void, id: string) =>
     set(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
 
+  const startNewBatch = () => {
+    setTracking(null);
+    setBatchId('');
+    setWeightKg('');
+    setCertIds([]);
+    setPicked([]);
+    setQr(null);
+    provingStartedAt.current = null;
+    setElapsedSeconds(0);
+  };
+
+  const formatElapsed = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  const destinationName = (value: string) => ({ DE: 'Hamburg, DE', NL: 'Rotterdam, NL', GB: 'London, UK' }[value] ?? value);
+  const productName = product === 'cinnamon' ? 'Ceylon Cinnamon' : 'Black Pepper';
+
   return (
     <RoleGate roles={['exporter']}>
       <div className="space-y-6">
+        {(!tracking || (batch.data && FAILURE_STATUSES.has(batch.data.status))) && (
+          <>
         <header className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="mb-1 text-sm font-medium text-bark-600">Exporter · New batch</p>
@@ -260,43 +320,115 @@ export default function ExporterPage() {
             </div>
           </div>
         </form>
-
-        {tracking && (
-          <div className="lg:col-span-2">
-            {batch.isLoading ? (
-              <Card title={`3. Batch ${tracking}`}><LoadingState label="Fetching batch status…" /></Card>
-            ) : batch.error ? (
-              <Card title={`3. Batch ${tracking}`}><ErrorText error={batch.error} /></Card>
-            ) : batch.data ? (
-              <div data-testid="batch-result" data-status={batch.data.status}>
-                <Card title={`3. Batch ${batch.data.batchId}`} aside={<span className="text-sm text-stone-600">{batch.data.weightKg} kg · {batch.data.deliveries} deliveries</span>}>
-                  {batch.data.status === 'rejected' || batch.data.status.startsWith('failed') ? (
-                    <div data-testid="batch-rejected">
-                      <p role="alert" className="mb-3 flex items-center gap-2 text-sm font-medium text-red-800">
-                        <span aria-hidden>✕</span>
-                        <span>Batch checks did not pass. Review the reason below, adjust the batch, and try again.</span>
-                      </p>
-                      {batch.data.failureCode && <p className="mb-2 text-sm text-red-800">{REASON_TEXT[batch.data.failureCode as ReasonCode] ?? 'The batch could not be accepted.'}</p>}
-                      {batch.data.failureCode && <p className="mb-3 font-mono text-xs text-red-700">{batch.data.failureCode}</p>}
-                      <ul className="space-y-2">{batch.data.checks?.filter((c) => c.state !== 'valid').map((c, i) => <CheckRow key={i} check={c} />)}</ul>
-                    </div>
-                  ) : (
-                    <div className="flex flex-wrap items-start gap-6">
-                      <div className="min-w-0 flex-1 space-y-3">
-                        <div data-testid="batch-timeline"><Timeline status={batch.data.status} /></div>
-                        <p className="text-sm">Midnight: <Tx id={batch.data.midnightTx} /> · Cardano: <Tx id={batch.data.cardanoTx} /></p>
-                        {batch.data.verifyUrl && (
-                          <Link data-testid="batch-verify-link" href={`/verify/${encodeURIComponent(batch.data.batchId)}`} className={`inline-block rounded text-sm font-medium text-bark-600 underline ${focusRing}`}>Open the buyer view →</Link>
-                        )}
-                      </div>
-                      {qr && <img src={qr} alt={`QR code for ${batch.data.verifyUrl}`} className="rounded-lg border border-stone-200" width={180} height={180} />}
-                    </div>
-                  )}
-                </Card>
-              </div>
-            ) : null}
-          </div>
+          </>
         )}
+
+        {tracking && (batch.isLoading ? (
+          <Card title={`Batch ${tracking}`}><LoadingState label="Fetching batch status…" /></Card>
+        ) : batch.error ? (
+          <Card title={`Batch ${tracking}`}><ErrorText error={batch.error} /></Card>
+        ) : batch.data ? (
+          <div data-testid="batch-result" data-status={batch.data.status} className="space-y-6">
+            <header className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <p className="mb-1 text-sm font-medium text-bark-600">Exporter · Batch status</p>
+                <h1 className="text-3xl font-semibold tracking-tight text-bark-800">
+                  {published ? `Batch ${batch.data.batchId} is published` : `Batch ${batch.data.batchId}`}
+                </h1>
+                <p className="mt-1 text-sm text-stone-600">
+                  {batch.data.weightKg} kg {productName} to {destinationName(batch.data.destination)} · {batch.data.deliveries} deliveries · {certIds.length} certificates
+                </p>
+              </div>
+              <div className="flex items-center gap-3">
+                <span className={`rounded-full px-3 py-1 text-sm font-medium capitalize ${FAILURE_STATUSES.has(batch.data.status) ? 'bg-red-100 text-red-800' : published ? 'bg-leaf-100 text-leaf-700' : 'bg-amber-100 text-amber-800'}`}>
+                  {batch.data.status.replaceAll('_', ' ')}
+                </span>
+                <Button type="button" variant="ghost" onClick={startNewBatch}>New batch</Button>
+              </div>
+            </header>
+
+            <Card title="Batch progress">
+              <div data-testid="batch-timeline"><Timeline status={batch.data.status} /></div>
+              <p className="mt-5 text-sm text-stone-700">{STATUS_COPY[batch.data.status] ?? 'The batch is being processed.'}</p>
+              {batch.data.status === 'proving' && (
+                <p className="mt-3 rounded-lg bg-stone-50 px-4 py-3 text-sm text-stone-700">
+                  <span className="font-semibold">{formatElapsed(elapsedSeconds)} elapsed.</span> This usually takes about 2 minutes.
+                </p>
+              )}
+              {batch.data.status === 'publish_retry' && <p className="mt-2 text-sm font-medium text-amber-800">Retrying Cardano publication…</p>}
+            </Card>
+
+            {FAILURE_STATUSES.has(batch.data.status) && (
+              <Card title="What needs attention">
+                <div data-testid="batch-rejected">
+                  <p role="alert" className="flex items-start gap-2 text-sm text-red-800">
+                    <span aria-hidden className="font-semibold">✕</span>
+                    <span>{STATUS_COPY[batch.data.status]}</span>
+                  </p>
+                  {batch.data.failureCode && (
+                    <>
+                      <p className="mt-3 text-sm text-red-800">{REASON_TEXT[batch.data.failureCode as ReasonCode] ?? 'The batch could not be accepted.'}</p>
+                      <p className="mt-1 font-mono text-xs text-red-700">{batch.data.failureCode}</p>
+                    </>
+                  )}
+                  {!!batch.data.checks?.length && <ul className="mt-4 space-y-2">{batch.data.checks.filter((check) => check.state !== 'valid').map((check, index) => <CheckRow key={`${check.reasonCode}-${index}`} check={check} />)}</ul>}
+                </div>
+              </Card>
+            )}
+
+            {!published && !FAILURE_STATUSES.has(batch.data.status) && (
+              <Card title="What will become public">
+                <dl className="grid gap-4 text-sm sm:grid-cols-2">
+                  <div><dt className="text-stone-500">Batch weight</dt><dd className="mt-1 font-medium">{kg(Math.round(batch.data.weightKg * 1000))}</dd></div>
+                  <div><dt className="text-stone-500">Deliveries</dt><dd className="mt-1 font-medium">{batch.data.deliveries}</dd></div>
+                </dl>
+                <div className="mt-4 rounded-lg bg-stone-50 p-3 text-sm text-stone-600">
+                  Producer names, phone numbers, and individual delivery weights are never published. Full origin claims appear after publication.
+                </div>
+              </Card>
+            )}
+
+            {published && (
+              <>
+                {verify.isLoading ? (
+                  <Card title="Loading public claims"><LoadingState label="Checking the published batch…" /></Card>
+                ) : verify.error ? (
+                  <Card title="Public claims"><ErrorText error={verify.error} /></Card>
+                ) : verify.data ? (
+                  <>
+                    <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
+                      <Card title="Batch claims">
+                        <dl className="grid gap-5 sm:grid-cols-2">
+                          <div><dt className="text-sm text-stone-500">Proven weight</dt><dd className="mt-1 text-2xl font-semibold text-bark-800">{kg(verify.data.claims.weightG)}</dd></div>
+                          <div><dt className="text-sm text-stone-500">GI districts</dt><dd className="mt-1 text-lg font-medium">{verify.data.claims.districts.join(', ') || '—'}</dd></div>
+                          <div><dt className="text-sm text-stone-500">Producers</dt><dd className="mt-1 text-lg font-medium">{verify.data.claims.producerCount}</dd></div>
+                          <div><dt className="text-sm text-stone-500">Smallholder share</dt><dd className="mt-1 text-lg font-medium">{verify.data.claims.smallholderShareBp / 100}%</dd></div>
+                        </dl>
+                      </Card>
+                      <Card title="Scan to verify">
+                        {qr ? <img src={qr} alt={`QR code for batch ${batch.data.batchId}`} className="mx-auto mb-3 h-52 w-52 rounded-lg border border-stone-200" /> : <LoadingState label="Creating QR code…" />}
+                        <Link data-testid="batch-verify-link" href={`/verify/${encodeURIComponent(batch.data.batchId)}`} className={`block rounded-lg bg-bark-600 px-4 py-2 text-center text-sm font-medium text-white hover:bg-bark-800 ${focusRing}`}>Open buyer view</Link>
+                      </Card>
+                    </div>
+
+                    <Card title="Public records">
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-sm">
+                          <thead className="border-b border-stone-200 text-xs font-medium text-stone-500"><tr><th className="py-2">Record</th><th className="py-2">Network</th><th className="py-2">Transaction</th></tr></thead>
+                          <tbody className="divide-y divide-stone-100">
+                            <tr><td className="py-3">Origin proof</td><td>Midnight</td><td><TxLink chain="midnight" id={verify.data.midnight.tx} label="Midnight" /></td></tr>
+                            <tr><td className="py-3">Batch certificate</td><td>Cardano Preprod</td><td><TxLink chain="cardano" id={verify.data.cardanoTx} label="Cardano" /></td></tr>
+                          </tbody>
+                        </table>
+                      </div>
+                      <p className="mt-3 text-xs text-stone-500">The verify API returns public claims and transaction IDs. It does not provide the fingerprint for display here.</p>
+                    </Card>
+                  </>
+                ) : null}
+              </>
+            )}
+          </div>
+        ) : null)}
       </div>
     </RoleGate>
   );
