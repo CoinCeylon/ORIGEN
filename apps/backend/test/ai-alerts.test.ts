@@ -97,7 +97,7 @@ describe('HttpAnomaly client (C-4)', () => {
 
 describe('Delivery AI flags and ops.alerts API (mock mode)', () => {
   let t: Awaited<ReturnType<typeof createTestApp>>;
-  beforeAll(async () => { t = await createTestApp(); });
+  beforeAll(async () => { t = await createTestApp(); }, 60_000);
   afterAll(async () => { await t.close(); });
 
   it('scores deliveries, persists aiScore/aiFlags, creates alerts on spike and SMS reject, and supports review', async () => {
@@ -210,7 +210,7 @@ describe('Backend never blocks delivery when HttpAnomaly times out and leaks zer
   let t: Awaited<ReturnType<typeof createTestApp>>;
   beforeAll(async () => {
     t = await createTestApp({ anomaly: new HttpAnomaly('http://ai.local:8000', 25, timeoutFetch) });
-  });
+  }, 60_000);
   afterAll(async () => { await t.close(); });
 
   it('registers producer and records delivery even when AI times out, sending no phone/secret/key', async () => {

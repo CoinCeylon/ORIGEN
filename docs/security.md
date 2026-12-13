@@ -1,7 +1,7 @@
-# Ceylon Origin Proof: Threat Model v1
+# Ceylon Origin Proof: Threat Model and Security Status
 
-Owner: M2 · Status: v1 draft · Date: 10 December 2026
-Scope: simulated issuers and synthetic data only. Test statuses below come from the test files and design seen when this was written; re-confirm each against `main` before Gate C.
+Owner: M2 · Status: implementation review · Date: 13 December 2026
+Scope: simulated issuers and synthetic data only. “Test exists” means coverage is present in this checkout; it does not claim that tests or real-network checks were run for this review.
 
 ## 1. Assets
 
@@ -36,57 +36,66 @@ Scope: simulated issuers and synthetic data only. Test statuses below come from 
 
 ## 4. Threat table
 
-Test status: **passing** = a test exists in the files reviewed; **planned** = no test seen yet; **real stack only** = can only be proven against real Midnight or Cardano, not on mock chains.
+Test status distinguishes checked-in coverage from execution. Mock tests do not establish behavior against Midnight or Cardano Preprod. The real-stack end-to-end flow is separate from the attack tests.
 
 | ID | Threat | Control | Enforced in | Test status |
 |---|---|---|---|---|
-| A1 | Launder non-GI produce through a producer (over capacity) | Hidden running total ≤ capacity; grower secret required | `recordDelivery` circuit; backend capacity pre-check | Pre-check: planned. Forced circuit call failing: real stack only |
-| A2 | Reuse a delivery in a second batch | Nullifier set plus DB unique on `batch_deliveries.delivery_id` and `nullifier` | `createBatch` circuit; DB | Passing (`batch-flow.test.ts`) |
-| A3 | Same delivery twice in one batch | Pairwise nullifier uniqueness; pre-check before proving | `createBatch` circuit; `validating` pre-check | Pre-check: passing. Circuit failure: real stack only |
-| A4 | Batch heavier than inputs | Weight balance with loss allowance | `createBatch` circuit; pre-check | Passing (191 kg from 200 kg) |
-| A5 | Revoked producer used | Revoked-set non-membership | `recordDelivery`, `createBatch`; pre-check | Passing (batch rejected with `CREDENTIAL_REVOKED`) |
-| A6 | Fake GI issuer issues credentials | `issuerKeys` set membership | `issueCredential` circuit | Planned (contract simulator test) |
-| A7 | Certificate PDF changed after publishing | `documentSha256` compared with `cert.fp` on Cardano | Certificate rule engine | Planned (due by Gate B) |
-| A8 | Certificate fields edited, old signature kept | `payloadSha256` plus Ed25519 against the Cardano-published key | Certificate rule engine | Planned (due by Gate B) |
-| A9 | Expired certificate | Date window check | Rule engine, verify | Planned |
-| A10 | Revoked certificate | Latest `cert.st` at scan time | Rule engine, verify | Passing for revoke-after-publish (`batch-flow.test.ts`) |
-| A11 | Suspended issuer | Latest `iss.st` | Rule engine | Planned |
-| A12 | Another exporter's certificate | Holder scope check (`SCOPE_HOLDER_MISMATCH`) | Rule engine | Planned |
-| A13 | Wrong-product certificate (pepper on cinnamon) | Product scope check (`SCOPE_PRODUCT_MISMATCH`) | Rule engine | Planned |
-| A14 | SLSI certificate for batch 002 used on 001 | Linkage check (`SCOPE_BATCH_MISMATCH`) | Rule engine | Planned |
-| A15 | Fake batch record on Cardano | Exporter signature plus Midnight fingerprint match | `verifyBatch` | Passing (`CARDANO_RECORD_MISMATCH`) |
-| A16 | Edited QR or URL | Batch ID resolves only to on-chain records | `verifyBatch` | Passing (404 `CARDANO_RECORD_MISSING`) |
-| A17 | Private data leak | Data-minimisation per chain write; field whitelist; log redaction | Chain payload builders; code review; scanner | Passing (`batch-flow.test.ts` spot check; `scripts/security/privacy-scan.ts` + `privacy-scan.test.ts`; log redaction in `security-hardening.test.ts`) |
-| A18 | Secret committed to git | gitleaks in CI; `secrets/` git-ignored | CI `secrets-scan` job | Passing (verified via PR #17) |
+| A1 | Launder non-GI produce through a producer (over capacity) | Hidden running total ≤ capacity; grower secret required | `recordDelivery` circuit; backend capacity pre-check | Simulator failure test exists (`contracts/origin/test/deliveries.test.ts`); real-stack result pending |
+| A2 | Reuse a delivery in a second batch | Nullifier set plus DB unique on `batch_deliveries.delivery_id` and `nullifier` | `createBatch` circuit; DB | Simulator and mock API failure tests exist; real-stack result pending |
+| A3 | Same delivery twice in one batch | Pairwise nullifier uniqueness; pre-check before proving | `createBatch` circuit; `validating` pre-check | Simulator and mock API failure tests exist; real-stack result pending |
+| A4 | Batch heavier than inputs | Weight balance with loss allowance | `createBatch` circuit; pre-check | Simulator and mock API failure tests exist; real-stack result pending |
+| A5 | Revoked producer used | Revoked-set non-membership | `recordDelivery`, `createBatch`; pre-check | Simulator and mock API failure tests exist; real-stack result pending |
+| A6 | Fake GI issuer issues credentials | `issuerKeys` set membership | `issueCredential` circuit | Simulator failure test exists (`contracts/origin/test/credentials.test.ts`); real-stack result pending |
+| A7 | Certificate PDF changed after publishing | `documentSha256` compared with `cert.fp` on Cardano | Certificate rule engine | Mock API failure test exists (`apps/backend/test/certificates.test.ts`); Preprod result pending |
+| A8 | Certificate fields edited, old signature kept | `payloadSha256` plus Ed25519 against the Cardano-published key | Certificate rule engine | Mock API failure test exists (`apps/backend/test/certificates.test.ts`); Preprod result pending |
+| A9 | Expired certificate | Date window check | Rule engine, verify | Mock API failure test exists (`apps/backend/test/certificates.test.ts`); Preprod result pending |
+| A10 | Revoked certificate | Latest `cert.st` at scan time | Rule engine, verify | Mock API failure tests exist (`certificates.test.ts`, `batch-flow.test.ts`); Preprod result pending |
+| A11 | Suspended issuer | Latest `iss.st` | Rule engine | Mock API failure test exists (`apps/backend/test/certificates.test.ts`); Preprod result pending |
+| A12 | Another exporter's certificate | Holder scope check (`SCOPE_HOLDER_MISMATCH`) | Rule engine | Mock API failure test exists (`apps/backend/test/certificates.test.ts`); Preprod result pending |
+| A13 | Wrong-product certificate (pepper on cinnamon) | Product scope check (`SCOPE_PRODUCT_MISMATCH`) | Rule engine | Mock API failure test exists (`apps/backend/test/certificates.test.ts`); Preprod result pending |
+| A14 | SLSI certificate for batch 002 used on 001 | Linkage check (`SCOPE_BATCH_MISMATCH`) | Rule engine | Mock API failure test exists (`apps/backend/test/certificates.test.ts`); Preprod result pending |
+| A15 | Fake batch record on Cardano | Exporter signature plus Midnight fingerprint match | `verifyBatch` | Mock API and signature failure tests exist (`batch-flow.test.ts`, `cardano-batch-publish.test.ts`); Preprod result pending |
+| A16 | Edited QR or URL | Batch ID resolves only to on-chain records | `verifyBatch` | Mock API 404 failure test exists (`apps/backend/test/batch-flow.test.ts`); Preprod result pending |
+| A17 | Private data leak | Data-minimisation per chain write; field whitelist; log redaction | Chain payload builders; code review; scanner | Tests exist (`privacy-scan.test.ts`, `security-hardening.test.ts`); not rerun for this review |
+| A18 | Secret committed to git | Pinned gitleaks scan in CI; `secrets/` git-ignored | CI `secrets-scan` job | CI job configured; its result is pending for this checkout |
 
-Gate C also requires A1–A8 to be rejected on the real stack, so every row above marked "planned" for A1–A8 needs a real-stack run too.
+The B-5 real-stack request remains outstanding. The checked-in A7–A16 tests construct mock adapters; setting `CARDANO_MODE=real` does not convert them into Preprod tests. `pnpm e2e:real` exercises the end-to-end flow against an already-running real stack, but does not execute these individual attack cases. Record live attack results only after tests specifically targeting the real adapters have been run.
 
-## 5. A18 result
+## 5. A18 and CI secret scanning
 
-- **Branch:** `test/a18-gitleaks-check` (deleted after test)
-- **PR:** `#17` (closed without merging)
-- **Fake secret used:** High-entropy GitHub-style token (`ghp_…` (redacted)) in `leak-test.txt` *(Note: `AKIAIOSFODNN7EXAMPLE` and `AKIAZ234567890ABCDEF` were bypassed by gitleaks's default allowlist/entropy rules)*
-- **CI run:** https://github.com/CoinCeylon/ORIGEN/actions/runs/48410705274/job/148685189274
-- **Result:** `CI/secrets-scan (pull_request)` failed in 12s as expected and blocked merge.
+The CI `secrets-scan` job runs Gitleaks against repository history. The image is pinned to `v8.30.1`; the scan must pass in CI for the branch containing this change. A previous isolated scanner check is historical evidence only, not a result for this checkout.
 
 ## 6. Key store review (F2)
 
-Not yet run. Needs the key store source. Checklist to complete:
+Source review checklist (static review only; no runtime or database checks performed):
 
-- [ ] Keys are never written to logs (including error paths and pino serialisers)
-- [ ] Keys are never written to Postgres (only AES-GCM ciphertext of openings, encrypted with a key from the store)
-- [ ] Keys never appear in API responses
-- [ ] Keys are never sent to the AI service
-- [ ] Passphrase comes from `KEYSTORE_PASSPHRASE` in env, with no default value
-- [ ] `secrets/` and `*.enc` are in `.gitignore`
-- [ ] AES-256-GCM uses a fresh random 12-byte IV per encryption and a KDF with a salt (scrypt or argon2, not a bare hash)
+- [x] Key and secret fields are included in Pino redaction (`apps/backend/src/api/server.ts`); API/application paths reviewed return public keys or identifiers.
+- [x] Producer credential salts, delivery secrets, and total salts are stored as AES-GCM envelopes by `DrizzleStore`; the key is held in the encrypted keystore.
+- [x] The AI client payload is feature data; the request type has no key or phone fields.
+- [ ] `KEYSTORE_PASSPHRASE` has no default; local developer configuration must supply it before file-keystore startup.
+- [x] `secrets/` and `keystore.json*` are ignored by `.gitignore`.
+- [x] `encryptValue` uses AES-256-GCM and a fresh random 12-byte IV. The key-store file uses scrypt with a random salt.
 
 ## 7. Known gaps found while reading the code
 
-These are visible in the backend code reviewed so far and are not covered by a control above:
+Known limitations remaining after this review:
 
 1. `GET /sms/:phone` and `POST /sms/inbound` have no authentication. Anyone who knows a phone number can read its full message history, which includes delivery weights (S1, S3). The design treats `/sms/*` as a simulator, but it exposes private data.
 2. **Fixed:** Pino redaction in `server.ts` now includes `*.phone` and `req.body.phone`, verified by `security-hardening.test.ts`.
 3. **Fixed:** `@fastify/rate-limit` added to `GET /verify/:batchId` (`RATE_LIMIT_VERIFY`, default 60/min) and `POST /sms/inbound` (`RATE_LIMIT_SMS`, default 20/min), verified by `security-hardening.test.ts`.
 4. **Fixed:** `GET /verify/:batchId` now parses its output through `VerifyResult.parse(...)` to strip any unknown fields, verified by `security-hardening.test.ts`.
-5. `gitleaks:latest` in CI floats, against the "pin everything" rule.
+5. Real-stack results for A7–A16 have not been collected. The available focused tests use mock adapters.
+6. GitHub Actions are referenced by major tags (for example, `actions/checkout@v4`); only the Gitleaks container was pinned as part of B-5.
+
+## 8. Hardening checklist
+
+| Control | Implementation | Evidence in this checkout |
+|---|---|---|
+| CORS | Fastify CORS allows the configured `WEB_ORIGIN` | `apps/backend/src/api/server.ts`; configured origin defaults to local web |
+| Rate limits | Verify and inbound SMS routes have configurable per-minute limits | `apps/backend/src/api/routes/batches.ts`, `apps/backend/src/api/routes/sms.ts`, `security-hardening.test.ts` |
+| Dependency/tool versions | pnpm lockfile and toolchain versions are checked in; Gitleaks image is version-pinned | `pnpm-lock.yaml`, `docs/VERSIONS.md`, `.github/workflows/ci.yml` |
+| Cardano payload whitelist | Every registry record is validated against a type-specific Zod schema before publishing or accepting it | `apps/backend/src/infrastructure/cardano/records.ts`, `cardano-records.test.ts` |
+| API request validation | Route request bodies and parameters use Zod schemas | `apps/backend/src/api/routes/` |
+| API verification response | Buyer verification result is parsed through `VerifyResult` before sending | `apps/backend/src/api/routes/batches.ts`, `security-hardening.test.ts` |
+
+The checklist reflects source review. Test execution and external network checks remain separate and are not implied by these entries.
