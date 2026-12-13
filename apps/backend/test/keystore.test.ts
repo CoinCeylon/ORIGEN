@@ -45,6 +45,9 @@ describe('encrypted key store', () => {
     const keyStore = await EncryptedFileKeyStore.open(keyStoreFile, 'test-only-passphrase-123');
     expect(keyStore.get('cardano.admin.mnemonic')).toBe(adminPhrase);
     expect(keyStore.get('cardano.exporter.mnemonic')).toBe(exporterPhrase);
+    expect(keyStore.dataKey).toHaveLength(32);
+    expect(keyStore.has('ed25519.exporter.default.private')).toBe(true);
+    expect(keyStore.has('ed25519.exporter.default.public')).toBe(true);
     await expect(EncryptedFileKeyStore.open(keyStoreFile, 'incorrect-passphrase')).rejects.toThrow();
     await expect(initialiseKeyStore(keyStoreFile, 'test-only-passphrase-123', adminFile, exporterFile))
       .rejects.toBeInstanceOf(KeyStoreAlreadyExistsError);

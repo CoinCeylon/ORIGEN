@@ -113,7 +113,6 @@ export const issuers = issuer.table('issuers', {
   product: text('product').notNull(),
   name: text('name').notNull(),
   ed25519Pk: char('ed25519_pk', { length: 64 }).notNull(),
-  // TODO(M2): move to the encrypted key store (design §6.1); never in the DB in real mode.
   status: text('status', { enum: ['active', 'suspended'] }).notNull().default('active'),
   cardanoTx: text('cardano_tx'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -145,7 +144,6 @@ export const exporter = pgSchema('exporter');
 export const exporters = exporter.table('exporters', {
   id: text('id').primaryKey(),
   ed25519Pk: char('ed25519_pk', { length: 64 }).notNull(),
-  // TODO(M2): move to the encrypted key store.
   cardanoTx: text('cardano_tx'),
 });
 
