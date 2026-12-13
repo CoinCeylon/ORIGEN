@@ -12,7 +12,7 @@ export function RoleGate({ roles, children }: { roles: Role[]; children: ReactNo
     return (
       <div className="rounded-[10px] border border-dashed border-line bg-white p-8 text-center text-sm text-muted">
         This screen is for: <b>{roles.join(', ')}</b>.{' '}
-        <Link href="/" className="font-semibold text-ink underline decoration-quill underline-offset-2">Switch role</Link>
+        <Link href="/demo" className="font-semibold text-ink underline decoration-quill underline-offset-2">Switch role</Link>
       </div>
     );
   }

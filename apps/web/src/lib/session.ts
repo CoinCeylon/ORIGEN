@@ -32,5 +32,5 @@ export const PARTIES: { role: Role; partyId: string; label: string; home: string
   { role: 'cert_issuer', partyId: 'SLSI-SIM', label: 'SLSI (inspection issuer)', home: '/issuer/certs', issuerRole: 'slsi' },
   { role: 'collector', partyId: 'COL-SOUTH-01', label: 'Collector: Southern Cinnamon Processors', home: '/collector' },
   { role: 'exporter', partyId: 'EXP-SIM-01', label: 'Exporter: Ceylon Spice Exports', home: '/exporter' },
-  { role: 'admin', partyId: 'ADMIN', label: 'Admin', home: '/' },
+  { role: 'admin', partyId: 'ADMIN', label: 'Admin', home: '/demo' },
 ];

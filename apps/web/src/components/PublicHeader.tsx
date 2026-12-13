@@ -12,9 +12,11 @@ export function PublicHeader() {
           <BrandMark size={26} />
           <span className="font-display text-base font-semibold text-ink">Ceylon Origin Proof</span>
         </Link>
-        <nav className="ml-auto flex items-center gap-1 text-sm">
+        <nav aria-label="Main" className="ml-auto flex items-center gap-1 text-sm">
+          <Link href="/#how-it-works" className={`hidden rounded-lg px-3 py-1.5 text-ink-2 hover:bg-paper sm:inline-block ${focusRing}`}>How it works</Link>
+          <Link href="/#products" className={`hidden rounded-lg px-3 py-1.5 text-ink-2 hover:bg-paper sm:inline-block ${focusRing}`}>Products</Link>
           <Link href="/verify" className={`rounded-lg px-3 py-1.5 text-ink-2 hover:bg-paper ${focusRing}`}>Verify a batch</Link>
-          <Link href="/" className={`rounded-lg bg-ink px-4 py-2 font-medium text-white hover:bg-ink-2 ${focusRing}`}>Open demo console</Link>
+          <Link href="/demo" className={`rounded-lg bg-ink px-4 py-2 font-medium text-white hover:bg-ink-2 ${focusRing}`}>Open demo console</Link>
         </nav>
       </div>
       <div className="bg-saffron-soft py-1.5 text-center text-xs text-saffron-dark">

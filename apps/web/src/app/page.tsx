@@ -1,107 +1,106 @@
-'use client';
-import { useMutation, useQuery } from '@tanstack/react-query';
-import { useRouter } from 'next/navigation';
-import { useState } from 'react';
-import { api, ApiError } from '@/lib/api';
-import { PARTIES, setSession } from '@/lib/session';
-import { useProduct } from '@/lib/ProductContext';
-import { useRulebook } from '@/lib/useRulebook';
-import { Button, Card, ErrorText } from '@/components/ui';
+import Link from 'next/link';
+import { BatchCheckBox } from '@/components/BatchCheckBox';
+import { Seal } from '@/components/Seal';
+import { focusRing } from '@/lib/styles';
+import { PRODUCTS } from '@/lib/products';
 
-const STEPS = [
-  ['Set up', 'Create the simulated certificate issuers (once per database).'],
-  ['GI issuer', 'Register growers. The AI checks claimed capacity against land size.'],
-  ['Collector', 'Record a delivery. The grower gets an SMS.'],
-  ['SMS', 'Reply 1 to confirm. The delivery is recorded on Midnight.'],
-  ['Collector', 'Transfer recorded deliveries to the exporter.'],
-  ['EDB / SLSI', 'Issue the PCC mark and the inspection for batch CC-2026-001.'],
-  ['Exporter', 'Build the batch, prove it and publish it. Get the QR code.'],
-  ['Buyer', 'Open the verify link and see every check.'],
+const CHECKS = [
+  {
+    title: '1. Origin, proven privately',
+    border: 'border-ink',
+    text: "Each delivery is confirmed by the grower by SMS and recorded on Midnight. A zero-knowledge proof shows the batch is backed by real, unused deliveries within each farm's capacity.",
+  },
+  {
+    title: '2. Certificates, checked openly',
+    border: 'border-quill',
+    text: 'Export licences and inspections are signed by registered issuers and fingerprinted on Cardano. Tampering, expiry and revocation all show.',
+  },
+  {
+    title: '3. The batch, verified by the buyer',
+    border: 'border-leaf',
+    text: 'Scanning the QR re-checks both chains live and shows every result in plain words, with links anyone can follow.',
+  },
 ];
 
-export default function Home() {
-  const { product } = useProduct();
-  const rulebook = useRulebook();
-  const router = useRouter();
-  const health = useQuery({ queryKey: ['health'], queryFn: api.health });
-  const [setupMsg, setSetupMsg] = useState<string | null>(null);
+/** Short line under each product name. Products without a line show nothing. */
+const PRODUCT_BLURB: Record<string, string> = {
+  cinnamon: 'GI districts, PCC mark, SLSI inspection',
+  pepper: 'A new rulebook file, not new code',
+};
 
-  const login = useMutation({
-    mutationFn: async (p: (typeof PARTIES)[number]) => {
-      const { token } = await api.login(p.role, p.partyId);
-      setSession({ token, role: p.role, partyId: p.partyId });
-      return p;
-    },
-    onSuccess: (p) => router.push(p.home),
-  });
+const btn = `inline-flex items-center rounded-lg px-5 py-2.5 text-sm font-semibold transition ${focusRing}`;
 
-  const setup = useMutation({
-    mutationFn: async () => {
-      const { token } = await api.login('admin', 'ADMIN');
-      setSession({ token, role: 'admin', partyId: 'ADMIN' });
-      const made: string[] = [];
-      const issuerIds: Record<string, { id: string; role: string; name: string }> = {
-        edb: { id: 'EDB-SIM', role: 'edb', name: 'EDB (simulated)' },
-        slsi: { id: 'SLSI-SIM', role: 'slsi', name: 'SLSI (simulated)' },
-      };
-      const issuerRoles = [...new Set(rulebook.data?.requiredCertificates.map((requirement) => requirement.issuerRole) ?? [])];
-      for (const issuerRole of issuerRoles) {
-        const issuer = issuerIds[issuerRole];
-        if (!issuer) continue;
-        try {
-          await api.createIssuer({ issuerId: issuer.id, role: issuer.role, name: issuer.name, product });
-          made.push(issuer.id);
-        } catch (e) {
-          if (!(e instanceof ApiError && e.status === 409)) throw e;
-        }
-      }
-      return made;
-    },
-    onSuccess: (made) => setSetupMsg(made.length ? `Created ${made.join(', ')} and published them on Cardano.` : 'Issuers already exist.'),
-  });
-
+export default function Landing() {
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
-      <div className="space-y-6">
+    <>
+      <section className="mx-auto grid max-w-6xl items-center gap-10 px-6 py-14 lg:grid-cols-[1fr_400px]">
         <div>
-          <h1 className="text-2xl font-semibold text-bark-800">Choose who you are</h1>
-          <p className="mt-1 text-sm text-stone-600">Every role is a simulated organisation. Switch at any time.</p>
+          <h1 className="font-display text-4xl font-semibold leading-[1.1] text-ink sm:text-5xl">
+            Prove where your cinnamon was grown. Keep who grew it private.
+          </h1>
+          <p className="mt-5 max-w-xl text-base leading-relaxed text-ink-2">
+            Exporters prove every gram came from registered, confirmed growers, and buyers check the proof and the
+            certificates themselves. Growers&apos; names, farm sizes and sales stay off the record.
+          </p>
+          <div className="mt-7 flex flex-wrap gap-3">
+            <Link href="/verify" className={`${btn} bg-ink text-white hover:bg-ink-2`}>Verify a batch</Link>
+            <Link href="/demo" className={`${btn} border border-line bg-white text-ink hover:bg-paper`}>Open demo console</Link>
+          </div>
         </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {PARTIES.filter((p) => p.role !== 'admin' && (p.role !== 'cert_issuer' || rulebook.data?.requiredCertificates.some((requirement) => requirement.issuerRole === p.issuerRole))).map((p) => (
-            <button key={p.partyId} data-testid={`role-${p.partyId}`} onClick={() => login.mutate(p)}
-              className="rounded-xl border border-stone-200 bg-white p-4 text-left shadow-sm transition hover:border-bark-600 hover:shadow">
-              <div className="font-medium text-stone-800">{p.label}</div>
-              <div className="mt-1 font-mono text-xs text-stone-500">{p.role} · {p.partyId}</div>
-            </button>
-          ))}
+
+        <div className="rounded-[10px] border border-line bg-white p-5">
+          <div className="flex items-center gap-4">
+            <Seal tone="ok" product="Ceylon Cinnamon" year={2026} batchId="CC-2026-001" size={84} />
+            <div>
+              <p className="text-xs text-muted">Example · Batch CC-2026-001</p>
+              <p className="font-display text-xl font-semibold text-leaf">Origin verified</p>
+              <p className="text-xs text-muted">1,000 kg dried quills, to Hamburg</p>
+            </div>
+          </div>
+          <div className="mt-4">
+            <BatchCheckBox />
+          </div>
         </div>
-        <ErrorText error={login.error} />
-        <Card title="Demo setup" aside={<Button variant="ghost" data-testid="setup-issuers-btn" onClick={() => setup.mutate()} disabled={setup.isPending || rulebook.isLoading}>Create demo issuers</Button>}>
-          <p className="text-sm text-stone-600">Run once on a fresh database: creates EDB-SIM and SLSI-SIM with their keys on (mock) Cardano.</p>
-          {setupMsg && <p data-testid="setup-issuers-status" className="mt-2 text-sm text-leaf-700">{setupMsg}</p>}
-          <ErrorText error={setup.error ?? rulebook.error} />
-        </Card>
-      </div>
-      <aside className="space-y-4">
-        <Card title="Backend">
-          {health.data ? (
-            <p data-testid="backend-health" className="text-sm">Connected · Midnight <b>{health.data.chain.midnight}</b> · Cardano <b>{health.data.chain.cardano}</b></p>
-          ) : (
-            <p className="text-sm text-red-700">{health.isLoading ? 'Checking…' : 'Not reachable. Start it with pnpm --filter @cop/backend dev'}</p>
-          )}
-        </Card>
-        <Card title="The full flow">
-          <ol className="space-y-2 text-sm">
-            {STEPS.map(([who, what], i) => (
-              <li key={i} className="flex gap-2">
-                <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-bark-100 text-xs font-medium text-bark-800">{i + 1}</span>
-                <span><b>{who}:</b> {what}</span>
-              </li>
+      </section>
+
+      <section id="how-it-works" className="scroll-mt-4 border-y border-line bg-white">
+        <div className="mx-auto max-w-6xl px-6 py-12">
+          <h2 className="font-display text-2xl font-semibold text-ink">Three checks behind every batch</h2>
+          <div className="mt-6 grid gap-6 md:grid-cols-3">
+            {CHECKS.map((c) => (
+              <div key={c.title} className={`border-t-[3px] pt-4 ${c.border}`}>
+                <h3 className="text-sm font-semibold text-ink">{c.title}</h3>
+                <p className="mt-2 text-sm leading-relaxed text-muted">{c.text}</p>
+              </div>
             ))}
-          </ol>
-        </Card>
-      </aside>
-    </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="products" className="scroll-mt-4 mx-auto max-w-6xl px-6 py-12">
+        <h2 className="font-display text-2xl font-semibold text-ink">One engine, any export product</h2>
+        <ul className="mt-6 grid gap-4 md:grid-cols-3">
+          {PRODUCTS.map((p) => (
+            <ProductCard key={p.id} name={p.name} blurb={PRODUCT_BLURB[p.id]} live={p.available} tag={p.available ? 'Live' : (p.note ?? 'Coming')} />
+          ))}
+          <ProductCard name="Tea, rubber, cloves" blurb="Same three checks" live={false} tag="Planned" />
+        </ul>
+      </section>
+    </>
+  );
+}
+
+function ProductCard({ name, blurb, live, tag }: { name: string; blurb?: string; live: boolean; tag: string }) {
+  return (
+    <li className={`flex items-center gap-4 rounded-[10px] border bg-white p-[18px] ${live ? 'border-quill' : 'border-line'}`}>
+      <span aria-hidden className={`h-10 w-10 shrink-0 rounded-full ${live ? 'bg-quill-soft' : 'bg-stone-200'}`} />
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-semibold text-ink">{name}</p>
+        {blurb && <p className="text-xs text-muted">{blurb}</p>}
+      </div>
+      <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${live ? 'bg-leaf-soft text-leaf' : 'bg-stone-100 text-muted'}`}>
+        {live && <span aria-hidden>✓ </span>}{tag}
+      </span>
+    </li>
   );
 }
