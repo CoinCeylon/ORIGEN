@@ -71,4 +71,5 @@ This procedure cannot reset Cardano Preprod. Midnight `pnpm chain:down` discards
 - `apps/backend/.env.example` lists local configuration names and non-secret defaults.
 - `docs/VERSIONS.md` records pinned tool versions.
 - `docs/security.md` records threat coverage and outstanding security limitations.
+- `docs/release-checklist.md` records release checks and real-stack rehearsal results.
 - `docs/adr/README.md` indexes architecture decisions.

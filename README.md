@@ -73,6 +73,7 @@ docker compose -f infra/docker-compose.yml --profile midnight ps
 - `docs/design.md`: full technical design and 14-day roadmap
 - `docs/VERSIONS.md`: pinned toolchain
 - `docs/runbook.md`: local setup, service ports, verification, and mock demo reset
+- `docs/release-checklist.md`: release checks and real-stack rehearsal record
 - `docs/security.md`: threat model, test coverage, and known limitations
 - `docs/adr/README.md`: decision index
 - `CLAUDE.md` and `.claude/rules/`: instructions Claude Code loads for this repo
