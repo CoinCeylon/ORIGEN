@@ -178,7 +178,10 @@ describe('Midnight mock port', () => {
 });
 
 describe('MidnightAdapter createBatch, readBatch and ADR 0005 error mapping', () => {
-  it('maps every ADR 0005 D7 circuit failure message to its reason code', () => {
+  it('maps every ADR 0005 D7 and A1/A6 circuit failure message to its reason code', () => {
+    expect(mapOriginProofError(new Error('assertion failed: CAPACITY_EXCEEDED')).code).toBe('CAPACITY_EXCEEDED');
+    expect(mapOriginProofError(new Error('assertion failed: UNREGISTERED_ISSUER')).code).toBe('UNREGISTERED_ISSUER');
+    expect(mapOriginProofError(new Error('assertion failed: GROWER_NOT_CONFIRMED')).code).toBe('GROWER_NOT_CONFIRMED');
     expect(mapOriginProofError(new Error('assertion failed: DELIVERY_REUSED')).code).toBe('DELIVERY_REUSED');
     expect(mapOriginProofError(new Error('WEIGHT_IMBALANCE')).code).toBe('WEIGHT_IMBALANCE');
     expect(mapOriginProofError(new Error('WRONG_PRODUCT')).code).toBe('WRONG_PRODUCT');

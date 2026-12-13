@@ -7,6 +7,8 @@ import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { RegisterProducerRequest } from '@cop/shared';
 import { api } from '@/lib/api';
+import { useProduct } from '@/lib/ProductContext';
+import { useRulebook } from '@/lib/useRulebook';
 import { zodFormErrors } from '@/lib/forms';
 import { RoleGate } from '@/components/RoleGate';
 import { QrCard } from '@/components/QrCard';
@@ -27,8 +29,9 @@ const DEFAULTS: FormIn = {
 type PrintableCard = { producerCode: string; payload: string; district: string };
 
 export default function GiIssuerPage() {
+  const { product } = useProduct();
   const qc = useQueryClient();
-  const rulebook = useQuery({ queryKey: ['rulebook', 'cinnamon'], queryFn: () => api.rulebook('cinnamon') });
+  const rulebook = useRulebook();
   const producers = useQuery({ queryKey: ['producers'], queryFn: api.producers });
   const [card, setCard] = useState<PrintableCard | null>(null);
   // Sticky: stays on while the issuer retries with an override, cleared on success.
@@ -37,7 +40,7 @@ export default function GiIssuerPage() {
 
   const register = useMutation({
     mutationFn: ({ overrideReason, ...body }: RegisterProducerRequest) =>
-      api.registerProducer({ ...body, ...(overrideReason?.trim() ? { overrideReason: overrideReason.trim() } : {}) }),
+      api.registerProducer({ ...body, product, ...(overrideReason?.trim() ? { overrideReason: overrideReason.trim() } : {}) }),
     onError: (e) => { if ((e as { code?: string }).code === 'AI_REVIEW_REQUIRED') setAiFlagged(true); },
     onSuccess: (res, body) => {
       setAiFlagged(false);

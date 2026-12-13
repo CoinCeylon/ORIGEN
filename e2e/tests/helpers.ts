@@ -7,9 +7,9 @@ export function makeRunSuffix(): string {
   return process.env.E2E_RUN_ID ?? String(Date.now()).slice(-5);
 }
 
-/** Log in as a simulated party via the home page role picker. */
+/** Log in as a simulated party via the /demo role picker. */
 export async function loginAs(page: Page, partyId: string, expectedPath: string) {
-  await page.goto('/');
+  await page.goto('/demo');
   await expect(page.getByTestId('backend-health')).toBeVisible();
   await page.getByTestId(`role-${partyId}`).click();
   await page.waitForURL(`**${expectedPath}`);
@@ -17,7 +17,7 @@ export async function loginAs(page: Page, partyId: string, expectedPath: string)
 
 /** Create EDB-SIM and SLSI-SIM issuers if they do not already exist. */
 export async function ensureDemoIssuers(page: Page) {
-  await page.goto('/');
+  await page.goto('/demo');
   await expect(page.getByTestId('backend-health')).toBeVisible();
   await page.getByTestId('setup-issuers-btn').click();
   await expect(page.getByTestId('setup-issuers-status')).toContainText(/Created|already exist/i);

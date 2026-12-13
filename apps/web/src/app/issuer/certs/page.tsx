@@ -6,6 +6,9 @@ import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { IssueCertificateRequest } from '@cop/shared';
 import { api } from '@/lib/api';
+import { PARTIES } from '@/lib/session';
+import { useProduct } from '@/lib/ProductContext';
+import { useRulebook } from '@/lib/useRulebook';
 import { zodFormErrors } from '@/lib/forms';
 import { RoleGate } from '@/components/RoleGate';
 import { useSession } from '@/components/useSession';
@@ -32,13 +35,21 @@ type CertForm = z.infer<ReturnType<typeof formSchema>>;
 
 export default function CertIssuerPage() {
   const session = useSession();
-  const isSlsi = session?.partyId.startsWith('SLSI');
+  const { product } = useProduct();
+  const rulebook = useRulebook();
+  const issuerRole = PARTIES.find((party) => party.partyId === session?.partyId)?.issuerRole;
+  const requirements = rulebook.data?.requiredCertificates.filter((requirement) => requirement.issuerRole === issuerRole) ?? [];
+  const certificateTypes = [...new Set(requirements.flatMap((requirement) => requirement.anyOf))];
+  const [selectedType, setSelectedType] = useState<string>('');
+  const type = certificateTypes.includes(selectedType as (typeof certificateTypes)[number]) ? selectedType : certificateTypes[0] ?? '';
+  const requirement = requirements.find((item) => item.anyOf.includes(type as (typeof item.anyOf)[number]));
+  const isConsignment = requirement?.scope === 'consignment';
   const qc = useQueryClient();
   const list = useQuery({ queryKey: ['certs', session?.partyId], queryFn: api.issuedCertificates, enabled: !!session });
   const [file, setFile] = useState<File | null>(null);
   const fileError = file && file.size > MAX_PDF_BYTES ? 'PDF must be 5 MB or smaller' : undefined;
 
-  const resolver = useMemo(() => zodResolver(formSchema(!!isSlsi), zodFormErrors), [isSlsi]);
+  const resolver = useMemo(() => zodResolver(formSchema(!!isConsignment), zodFormErrors), [isConsignment]);
   const { register: field, handleSubmit, formState: { errors } } = useForm<CertForm>({
     resolver,
     defaultValues: { holderId: 'EXP-SIM-01', batchId: 'CC-2026-001', validFrom: '2026-01-01', validUntil: '2027-12-31' },
@@ -47,8 +58,8 @@ export default function CertIssuerPage() {
   const issue = useMutation({
     mutationFn: async (f: CertForm) => {
       const fields = IssueFields.parse({
-        type: isSlsi ? 'slsi-inspection' : 'pcc-mark', holderId: f.holderId.trim(), product: 'cinnamon',
-        scope: isSlsi ? { kind: 'consignment', batchId: f.batchId } : { kind: 'exporter' },
+        type, holderId: f.holderId.trim(), product,
+        scope: isConsignment ? { kind: 'consignment', batchId: f.batchId } : { kind: 'exporter' },
         validFrom: f.validFrom, validUntil: f.validUntil,
       });
       const form = new FormData();
@@ -74,10 +85,15 @@ export default function CertIssuerPage() {
   return (
     <RoleGate roles={['cert_issuer']}>
       <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
-        <Card title={isSlsi ? 'Issue an SLSI inspection certificate' : 'Issue a Pure Ceylon Cinnamon mark'}>
+        <Card title="Issue a certificate">
           <form onSubmit={submit} noValidate className="space-y-3">
+            <Field label="Certificate type">
+              <select value={type} onChange={(event) => setSelectedType(event.target.value)} className="w-full rounded-lg border border-stone-300 px-3 py-2">
+                {certificateTypes.map((certificateType) => <option key={certificateType} value={certificateType}>{certificateType}</option>)}
+              </select>
+            </Field>
             <Field label="Holder (exporter)" error={errors.holderId?.message}><Input data-testid="cert-holder-input" autoComplete="off" {...field('holderId')} /></Field>
-            {isSlsi && (
+            {isConsignment && (
               <Field label="Consignment (batch ID)" hint="Inspection applies to this batch only" error={errors.batchId?.message}>
                 <Input data-testid="cert-batch-input" autoComplete="off" {...field('batchId')} />
               </Field>
@@ -89,7 +105,7 @@ export default function CertIssuerPage() {
             <Field label="Certificate PDF" hint="Optional: a demo PDF is generated if empty" error={fileError}>
               <input data-testid="cert-file-input" type="file" accept="application/pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className={`rounded text-sm ${focusRing}`} />
             </Field>
-            <Button data-testid="cert-submit" type="submit" disabled={issue.isPending} className="w-full">
+            <Button data-testid="cert-submit" type="submit" disabled={issue.isPending || !requirement} className="w-full">
               {issue.isPending ? 'Publishing fingerprint…' : 'Sign and publish fingerprint'}
             </Button>
             {issue.data && <p data-testid="cert-issue-status" role="status" className="rounded-lg bg-leaf-50 px-3 py-2 text-sm text-leaf-700">Issued {issue.data.certId}. Fingerprint on Cardano.</p>}
@@ -125,7 +141,7 @@ export default function CertIssuerPage() {
           ) : (
             <EmptyState message='Nothing issued yet. If issuing fails with ISSUER_UNKNOWN, run "Create demo issuers" on the home page.' />
           )}
-          <ErrorText error={status.error} />
+          <ErrorText error={status.error ?? rulebook.error} />
         </Card>
       </div>
     </RoleGate>

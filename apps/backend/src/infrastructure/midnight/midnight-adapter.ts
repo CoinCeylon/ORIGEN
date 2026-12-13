@@ -56,11 +56,20 @@ function collectErrorText(error: unknown): string {
   return parts.join(' | ');
 }
 
-/** Map Midnight circuit assertion messages to stable reason codes (ADR 0005 D7). */
+/** Map Midnight circuit assertion messages to stable reason codes (ADR 0002, ADR 0003, ADR 0005 D7). */
 export function mapOriginProofError(error: unknown): OriginProofError {
   if (error instanceof OriginProofError) return error;
   const raw = collectErrorText(error);
   const lower = raw.toLowerCase();
+  if (raw.includes('CAPACITY_EXCEEDED')) {
+    return new OriginProofError('CAPACITY_EXCEEDED', 'Delivery exceeds the producer registered annual capacity');
+  }
+  if (raw.includes('UNREGISTERED_ISSUER')) {
+    return new OriginProofError('UNREGISTERED_ISSUER', 'Issuer key is not registered on Midnight');
+  }
+  if (raw.includes('GROWER_NOT_CONFIRMED')) {
+    return new OriginProofError('GROWER_NOT_CONFIRMED', 'Grower secret does not match the registered credential');
+  }
   if (raw.includes('DELIVERY_REUSED') || /nullifier|already spent|already used|delivery reused/.test(lower)) {
     return new OriginProofError('DELIVERY_REUSED', 'This delivery has already been used');
   }
