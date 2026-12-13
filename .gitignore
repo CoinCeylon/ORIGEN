@@ -47,3 +47,6 @@ CLAUDE.local.md
 
 # AI service generated data (reproducible from the fixed seed)
 services/ai/data/
+
+# Midnight testkit log files
+logs/
