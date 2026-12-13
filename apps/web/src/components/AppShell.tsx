@@ -11,11 +11,11 @@ import { PublicHeader } from './PublicHeader';
 import { focusRing } from './ui';
 import { useSession } from './useSession';
 
-/** Routes that use the public header instead of the portal sidebar. `/` joins this list when it becomes the landing page (U3). */
-const PUBLIC_ROUTES = ['/verify'];
+/** Routes that use the public header instead of the portal sidebar: the landing page and the buyer pages. */
+const PUBLIC_ROUTES = ['/', '/verify'];
 
-/** The role switcher. Moves to /demo in U3. */
-const DEMO_HREF = '/';
+/** The role switcher (demo console). */
+const DEMO_HREF = '/demo';
 
 type NavLink = { href: string; label: string };
 
@@ -54,10 +54,12 @@ function initials(partyId: string) {
 export function AppShell({ children }: { children: ReactNode }) {
   const path = usePathname();
   if (isPublic(path)) {
+    // The landing page lays out its own full-width bands.
+    const mainCls = path === '/' ? '' : 'mx-auto max-w-6xl px-6 py-8';
     return (
       <>
         <PublicHeader />
-        <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-6 py-8 focus:outline-none print:p-0">{children}</main>
+        <main id="main" tabIndex={-1} className={`${mainCls} focus:outline-none print:p-0`}>{children}</main>
       </>
     );
   }
@@ -101,12 +103,12 @@ function Sidebar({ path }: { path: string }) {
         })}
       </nav>
 
-      <div className="mt-auto hidden text-[11px] leading-5 text-white/60 md:block" role="status">
+      <div className="mt-auto text-[11px] leading-5 text-white/60" role="status">
         {health.data ? (
-          <>
+          <div data-testid="backend-health">
             <p className="text-white/80"><span aria-hidden className="text-leaf-100">● </span>Backend connected</p>
             <p>Midnight: {health.data.chain.midnight} · Cardano: {health.data.chain.cardano}</p>
-          </>
+          </div>
         ) : (
           <p><span aria-hidden className="text-chili-soft">● </span>{health.isLoading ? 'Checking backend…' : 'Backend not reachable'}</p>
         )}
@@ -117,7 +119,7 @@ function Sidebar({ path }: { path: string }) {
 
 function PortalHeader({ path }: { path: string }) {
   const session = useSession();
-  const section = path === '/' ? 'Demo console' : (SECTIONS.find((s) => path.startsWith(s.prefix))?.label ?? '');
+  const section = path === DEMO_HREF ? 'Demo console' : (SECTIONS.find((s) => path.startsWith(s.prefix))?.label ?? '');
   const who = session?.partyId;
   return (
     <header className="border-b border-line bg-paper print:hidden">

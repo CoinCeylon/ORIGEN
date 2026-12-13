@@ -6,6 +6,7 @@ import {
 import type { AiFlag } from '@cop/shared';
 import { explorerTxUrl, isMockTx, type Chain } from '@/lib/explorer';
 import { StatusBadge } from './StatusBadge';
+import { focusRing } from '@/lib/styles';
 
 export function Card({ title, children, aside }: { title?: string; children: ReactNode; aside?: ReactNode }) {
   return (
@@ -59,8 +60,7 @@ export function Field({ label, hint, error, children }: { label: string; hint?: 
   );
 }
 
-/** Visible keyboard focus for every interactive element (design §12.2). */
-export const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-quill';
+export { focusRing };
 
 const inputCls = 'w-full rounded-lg border border-line bg-white px-3 py-2 text-sm text-ink placeholder:text-muted/70 aria-invalid:border-chili focus-visible:border-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink/25';
 
