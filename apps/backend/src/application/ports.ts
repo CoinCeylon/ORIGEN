@@ -75,14 +75,17 @@ export type MidnightBatchRecord = {
   txId?: string;
 };
 
-/** Circuit failure reason codes mapped by ADR 0005 D7. */
+/** Circuit failure reason codes mapped by ADR 0002, ADR 0003 and ADR 0005 D7. */
 export type OriginProofErrorCode =
+  | 'CAPACITY_EXCEEDED'
   | 'DELIVERY_REUSED'
   | 'WEIGHT_IMBALANCE'
   | 'WRONG_PRODUCT'
   | 'CREDENTIAL_REVOKED'
   | 'NOT_GI_ELIGIBLE'
   | 'DELIVERY_UNKNOWN'
+  | 'UNREGISTERED_ISSUER'
+  | 'GROWER_NOT_CONFIRMED'
   | 'PROOF_FAILED';
 
 export class OriginProofError extends Error {
