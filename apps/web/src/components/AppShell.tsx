@@ -4,6 +4,7 @@ import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { Role } from '@cop/shared';
+import { alertsQuery } from '@/lib/alerts';
 import { api } from '@/lib/api';
 import type { Session } from '@/lib/session';
 import { BrandMark } from './BrandMark';
@@ -77,6 +78,10 @@ export function AppShell({ children }: { children: ReactNode }) {
 function Sidebar({ path }: { path: string }) {
   const session = useSession();
   const health = useQuery({ queryKey: ['health'], queryFn: api.health });
+  // Open-alert count next to "Alerts", for roles that can see alerts. Polls slowly outside the alerts page.
+  const canSeeAlerts = session?.role === 'gi_issuer' || session?.role === 'admin';
+  const openAlerts = useQuery({ ...alertsQuery(false, canSeeAlerts), refetchInterval: 15_000 });
+  const openCount = canSeeAlerts ? openAlerts.data?.length ?? 0 : 0;
   return (
     <aside className="flex flex-col gap-5 bg-ink px-4 py-5 text-white print:hidden md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0">
       <Link href={DEMO_HREF} className={`flex items-center gap-2.5 rounded px-1 ${focusRing}`}>
@@ -96,8 +101,13 @@ function Sidebar({ path }: { path: string }) {
           const active = isActive(path, l.href);
           return (
             <Link key={l.href + l.label} href={l.href} aria-current={active ? 'page' : undefined}
-              className={`rounded-lg px-3 py-2 ${focusRing} ${active ? 'bg-white font-semibold text-ink' : 'text-white/80 hover:bg-white/10 hover:text-white'}`}>
-              {l.label}
+              className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 ${focusRing} ${active ? 'bg-white font-semibold text-ink' : 'text-white/80 hover:bg-white/10 hover:text-white'}`}>
+              <span>{l.label}</span>
+              {l.href === '/alerts' && openCount > 0 && (
+                <span className="rounded-full bg-saffron-soft px-1.5 text-[11px] font-semibold text-saffron-dark">
+                  {openCount}<span className="sr-only"> open</span>
+                </span>
+              )}
             </Link>
           );
         })}
