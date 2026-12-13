@@ -69,16 +69,16 @@ export function QrScanner({ onResult }: { onResult: (text: string) => boolean })
 
   return (
     <div>
-      <div className={`relative overflow-hidden rounded-lg bg-stone-900 ${failed ? 'hidden' : ''}`}>
+      <div className={`relative overflow-hidden rounded-lg bg-ink ${failed ? 'hidden' : ''}`}>
         <video ref={video} className="aspect-square w-full object-cover" muted playsInline aria-label="Camera preview" />
         <div aria-hidden className="pointer-events-none absolute inset-[15%] rounded-lg border-2 border-white/80" />
       </div>
-      <p role="status" aria-live="polite" className="mt-2 text-sm text-stone-600">
+      <p role="status" aria-live="polite" className="mt-2 text-sm text-muted">
         {status.kind === 'starting' && 'Starting camera…'}
         {status.kind === 'scanning' && 'Point the camera at the QR code on the shipment.'}
       </p>
       {failed && (
-        <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+        <div role="alert" className="rounded-lg border border-saffron/40 bg-saffron-soft p-3 text-sm text-saffron-dark">
           <p><span aria-hidden>⚠ </span>{status.kind === 'error' ? `Camera error: ${status.message}` : MESSAGES[status.kind]}</p>
           {status.kind !== 'unsupported' && <Button type="button" variant="ghost" className="mt-2" onClick={retry}>Try again</Button>}
         </div>

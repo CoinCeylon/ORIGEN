@@ -6,6 +6,7 @@ import { api, ApiError } from '@/lib/api';
 import { PARTIES, setSession } from '@/lib/session';
 import { useProduct } from '@/lib/ProductContext';
 import { PRODUCTS } from '@/lib/products';
+import { certName } from '@/lib/certificates';
 import { useRulebook } from '@/lib/useRulebook';
 import { DataTable } from '@/components/DataTable';
 import { PageHeader } from '@/components/PageHeader';
@@ -28,14 +29,6 @@ const ISSUERS: Record<string, { id: string; role: string; name: string }> = {
   edb: { id: 'EDB-SIM', role: 'edb', name: 'EDB (simulated)' },
   slsi: { id: 'SLSI-SIM', role: 'slsi', name: 'SLSI (simulated)' },
 };
-
-/** Readable names for certificate types in the rulebook. Unknown types fall back to the raw id. */
-const CERT_NAMES: Record<string, string> = {
-  'gi-mark-licence': 'GI mark licence',
-  'pcc-mark': 'PCC mark licence',
-  'slsi-inspection': 'Consignment inspection',
-};
-const certName = (type: string) => CERT_NAMES[type] ?? type.replace(/-/g, ' ');
 
 type SetupRow = { issuerId: string; issues: string; outcome: 'created' | 'existing' };
 

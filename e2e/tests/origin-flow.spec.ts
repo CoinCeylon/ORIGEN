@@ -74,7 +74,7 @@ test.describe('Full cinnamon origin flow (register -> deliver -> certify -> batc
     await page.waitForURL(`**/verify/${encodeURIComponent(batchId)}`);
 
     await expect(page.getByTestId('verify-overall')).toHaveAttribute('data-overall', 'satisfied');
-    await expect(page.getByTestId('verify-overall-title')).toHaveText('All checks passed');
+    await expect(page.getByTestId('verify-overall-title')).toHaveText('Origin verified');
     await expect(page.getByTestId('verify-claims')).toContainText('142.5 kg');
     await expect(page.getByTestId('verify-claims')).toContainText('Galle');
     await expect(page.getByTestId('verify-claims')).toContainText('100%');

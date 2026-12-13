@@ -2,6 +2,7 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Card } from '@/components/ui';
+import { PageHeader } from '@/components/PageHeader';
 import { QrScanner } from '@/components/QrScanner';
 import { VerifyLookupForm } from '@/components/VerifyLookupForm';
 import { batchIdFrom, verifyPath } from '@/lib/verify-link';
@@ -22,11 +23,12 @@ export default function VerifyScanPage() {
   };
 
   return (
-    <div className="mx-auto max-w-md space-y-6">
-      <Card title="Scan a shipment QR">
+    <div className="mx-auto max-w-md space-y-5">
+      <PageHeader title="Scan a shipment QR" description="Point the camera at the QR code on the label." />
+      <Card title="Camera">
         <QrScanner onResult={onResult} />
         {unknown && (
-          <p role="alert" className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
+          <p role="alert" className="mt-2 rounded-lg border border-chili/30 bg-chili-soft px-3 py-2 text-sm text-chili">
             <span aria-hidden>✕ </span>That QR code is not a Ceylon Origin Proof verify link. Still scanning.
           </p>
         )}

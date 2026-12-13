@@ -4,11 +4,11 @@ import { useId, useState, type FormEvent } from 'react';
 import { batchIdFrom, verifyPath } from '@/lib/verify-link';
 import { focusRing } from './ui';
 
-/** Compact batch ID box (landing page): one input with an inline "Check" button. Accepts a pasted verify link too. */
-export function BatchCheckBox() {
+/** Compact batch ID box (landing, not found): one input with an inline submit button. Accepts a pasted verify link too. */
+export function BatchCheckBox({ initial = '', submitLabel = 'Check' }: { initial?: string; submitLabel?: string }) {
   const router = useRouter();
   const id = useId();
-  const [value, setValue] = useState('');
+  const [value, setValue] = useState(initial);
   const [error, setError] = useState<string>();
   const go = (e: FormEvent) => {
     e.preventDefault();
@@ -25,7 +25,7 @@ export function BatchCheckBox() {
           aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined}
           placeholder="Enter a batch ID or scan the QR"
           className="min-w-0 flex-1 rounded-l-lg bg-transparent px-3 py-2.5 text-sm text-ink placeholder:text-muted/80 focus:outline-none" />
-        <button type="submit" className={`rounded-r-lg px-4 py-2.5 text-sm font-semibold text-ink hover:bg-paper ${focusRing}`}>Check</button>
+        <button type="submit" className={`rounded-r-lg px-4 py-2.5 text-sm font-semibold text-ink hover:bg-paper ${focusRing}`}>{submitLabel}</button>
       </div>
       {error && <p id={`${id}-error`} role="alert" className="mt-1.5 text-xs font-medium text-chili"><span aria-hidden>✕ </span>{error}</p>}
     </form>
