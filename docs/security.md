@@ -85,7 +85,7 @@ Known limitations remaining after this review:
 3. **Fixed:** `@fastify/rate-limit` added to `GET /verify/:batchId` (`RATE_LIMIT_VERIFY`, default 60/min) and `POST /sms/inbound` (`RATE_LIMIT_SMS`, default 20/min), verified by `security-hardening.test.ts`.
 4. **Fixed:** `GET /verify/:batchId` now parses its output through `VerifyResult.parse(...)` to strip any unknown fields, verified by `security-hardening.test.ts`.
 5. Real-stack results for A7–A16 have not been collected. The available focused tests use mock adapters.
-6. GitHub Actions are referenced by major tags (for example, `actions/checkout@v4`); only the Gitleaks container was pinned as part of B-5.
+6. Dependency locking is partial at the infrastructure layer: GitHub Actions use movable major tags, and Docker uses movable `postgres:16` and `python:3.11-slim` tags. Pin these to immutable commit or image digests to satisfy the full §14.1 requirement.
 
 ## 8. Hardening checklist
 
@@ -93,7 +93,7 @@ Known limitations remaining after this review:
 |---|---|---|
 | CORS | Fastify CORS allows the configured `WEB_ORIGIN` | `apps/backend/src/api/server.ts`; configured origin defaults to local web |
 | Rate limits | Verify and inbound SMS routes have configurable per-minute limits | `apps/backend/src/api/routes/batches.ts`, `apps/backend/src/api/routes/sms.ts`, `security-hardening.test.ts` |
-| Dependency/tool versions | pnpm lockfile and toolchain versions are checked in; Gitleaks image is version-pinned | `pnpm-lock.yaml`, `docs/VERSIONS.md`, `.github/workflows/ci.yml` |
+| Dependency/tool versions | JS and Python package resolutions are locked; Midnight/Mesh and Gitleaks are version-pinned. **Incomplete:** Actions and Postgres/Python base image references are mutable tags. | `pnpm-lock.yaml`, `services/ai/uv.lock`, `docs/VERSIONS.md`, `.github/workflows/ci.yml`, `infra/docker-compose.yml`, `services/ai/Dockerfile` |
 | Cardano payload whitelist | Every registry record is validated against a type-specific Zod schema before publishing or accepting it | `apps/backend/src/infrastructure/cardano/records.ts`, `cardano-records.test.ts` |
 | API request validation | Route request bodies and parameters use Zod schemas | `apps/backend/src/api/routes/` |
 | API verification response | Buyer verification result is parsed through `VerifyResult` before sending | `apps/backend/src/api/routes/batches.ts`, `security-hardening.test.ts` |
