@@ -4,6 +4,8 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api, ApiError } from '@/lib/api';
 import { PARTIES, setSession } from '@/lib/session';
+import { useProduct } from '@/lib/ProductContext';
+import { useRulebook } from '@/lib/useRulebook';
 import { Button, Card, ErrorText } from '@/components/ui';
 
 const STEPS = [
@@ -18,6 +20,8 @@ const STEPS = [
 ];
 
 export default function Home() {
+  const { product } = useProduct();
+  const rulebook = useRulebook();
   const router = useRouter();
   const health = useQuery({ queryKey: ['health'], queryFn: api.health });
   const [setupMsg, setSetupMsg] = useState<string | null>(null);
@@ -36,10 +40,17 @@ export default function Home() {
       const { token } = await api.login('admin', 'ADMIN');
       setSession({ token, role: 'admin', partyId: 'ADMIN' });
       const made: string[] = [];
-      for (const [issuerId, role, name] of [['EDB-SIM', 'edb', 'EDB (simulated)'], ['SLSI-SIM', 'slsi', 'SLSI (simulated)']]) {
+      const issuerIds: Record<string, { id: string; role: string; name: string }> = {
+        edb: { id: 'EDB-SIM', role: 'edb', name: 'EDB (simulated)' },
+        slsi: { id: 'SLSI-SIM', role: 'slsi', name: 'SLSI (simulated)' },
+      };
+      const issuerRoles = [...new Set(rulebook.data?.requiredCertificates.map((requirement) => requirement.issuerRole) ?? [])];
+      for (const issuerRole of issuerRoles) {
+        const issuer = issuerIds[issuerRole];
+        if (!issuer) continue;
         try {
-          await api.createIssuer({ issuerId: issuerId!, role: role!, name: name!, product: 'cinnamon' });
-          made.push(issuerId!);
+          await api.createIssuer({ issuerId: issuer.id, role: issuer.role, name: issuer.name, product });
+          made.push(issuer.id);
         } catch (e) {
           if (!(e instanceof ApiError && e.status === 409)) throw e;
         }
@@ -57,7 +68,7 @@ export default function Home() {
           <p className="mt-1 text-sm text-stone-600">Every role is a simulated organisation. Switch at any time.</p>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
-          {PARTIES.filter((p) => p.role !== 'admin').map((p) => (
+          {PARTIES.filter((p) => p.role !== 'admin' && (p.role !== 'cert_issuer' || rulebook.data?.requiredCertificates.some((requirement) => requirement.issuerRole === p.issuerRole))).map((p) => (
             <button key={p.partyId} data-testid={`role-${p.partyId}`} onClick={() => login.mutate(p)}
               className="rounded-xl border border-stone-200 bg-white p-4 text-left shadow-sm transition hover:border-bark-600 hover:shadow">
               <div className="font-medium text-stone-800">{p.label}</div>
@@ -66,10 +77,10 @@ export default function Home() {
           ))}
         </div>
         <ErrorText error={login.error} />
-        <Card title="Demo setup" aside={<Button variant="ghost" data-testid="setup-issuers-btn" onClick={() => setup.mutate()} disabled={setup.isPending}>Create demo issuers</Button>}>
+        <Card title="Demo setup" aside={<Button variant="ghost" data-testid="setup-issuers-btn" onClick={() => setup.mutate()} disabled={setup.isPending || rulebook.isLoading}>Create demo issuers</Button>}>
           <p className="text-sm text-stone-600">Run once on a fresh database: creates EDB-SIM and SLSI-SIM with their keys on (mock) Cardano.</p>
           {setupMsg && <p data-testid="setup-issuers-status" className="mt-2 text-sm text-leaf-700">{setupMsg}</p>}
-          <ErrorText error={setup.error} />
+          <ErrorText error={setup.error ?? rulebook.error} />
         </Card>
       </div>
       <aside className="space-y-4">
