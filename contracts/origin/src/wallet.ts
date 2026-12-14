@@ -1,4 +1,4 @@
-// Copied from contracts/hello-world (midnightntwrk/example-hello-world, Apache-2.0).
+// Copied from midnightntwrk/example-hello-world (Apache-2.0).
 import type { WalletFacade, FacadeState } from '@midnightntwrk/wallet-sdk-facade';
 import {
   type DustWalletOptions,

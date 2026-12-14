@@ -1,4 +1,4 @@
-// Compiled-contract wiring for Midnight.js 6 (pattern from contracts/hello-world/src/contract.ts).
+// Compiled-contract wiring for Midnight.js 6 (pattern from midnightntwrk/example-hello-world, Apache-2.0).
 import { CompiledContract } from '@midnightntwrk/midnight-js-protocol/v9/compact-js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

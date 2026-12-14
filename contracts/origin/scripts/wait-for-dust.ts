@@ -1,4 +1,4 @@
-// Copied from contracts/hello-world (midnightntwrk/example-hello-world, Apache-2.0).
+// Copied from midnightntwrk/example-hello-world (Apache-2.0).
 // Blocks until the genesis wallet has a spendable DUST coin: on a fresh chain it has none for a
 // few seconds, and the first transaction would fail with InsufficientFunds.
 import pino from 'pino';
