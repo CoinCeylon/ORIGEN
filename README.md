@@ -124,26 +124,72 @@ Every failure returns a stable, explainable reason code that the buyer page show
 
 ## Architecture
 
-```text
-┌───────────────────────────────────────────────────────────────────────────────┐
-│ Web · Next.js 15 + React + Tailwind                                           │
-│ Issuer, collector, exporter and dashboard portals · buyer /verify · QR scan   │
-└──────────────────────────────────┬────────────────────────────────────────────┘
-                                   │ REST + SSE  (the browser never talks to a chain)
-┌──────────────────────────────────▼────────────────────────────┐   ┌──────────────────────┐
-│ Backend · Node 22 + Fastify (Clean Architecture)              │──▶│ AI service           │
-│ Rulebooks · credentials · deliveries · certificates · batches │   │ Python 3.11, FastAPI │
-│ Certificate rule engine · verification · SMS simulator        │   │ anomaly rules        │
-│ Postgres, one schema per organisation                         │   └──────────────────────┘
-└─────────────┬───────────────────────────────────┬─────────────┘
-              │ Midnight.js                       │ Mesh
-┌─────────────▼─────────────┐       ┌─────────────▼─────────────┐
-│ Midnight                  │       │ Cardano Preprod           │
-│ Compact contract `origin` │       │ Issuer registry,          │
-│ + local proof server      │       │ certificate status,       │
-│ (private origin proofs)   │       │ batch certificates        │
-└───────────────────────────┘       └───────────────────────────┘
+```mermaid
+flowchart TB
+    subgraph USERS["Users"]
+        direction LR
+        ISS["GI and certificate issuers"]
+        COL["Collector"]
+        GROW["Grower<br/>(SMS simulator)"]
+        EXP["Exporter"]
+        BUY["Buyer<br/>(scans QR)"]
+    end
+
+    subgraph WEB["Web app · Next.js 15"]
+        PORTALS["Role portals<br/>issuer · collector · exporter · dashboard · alerts"]
+        VERIFY["Public /verify page<br/>QR scan · every check in plain words"]
+    end
+
+    subgraph BACKEND["Backend · Node 22 + Fastify (Clean Architecture)"]
+        direction TB
+        API["REST API + SSE<br/>zod validation · demo role tokens"]
+        APP["Application services<br/>credentials · deliveries · certificates · batches · verification"]
+        RULES["Rulebook engine<br/>cinnamon.v1 · pepper.v1 · any new product"]
+        CERT["Certificate rule engine<br/>signature · fingerprint · dates · status · scope"]
+        PORTS["Chain ports<br/>real adapter or mock (CHAIN_MODE)"]
+        KEYS["Encrypted key store<br/>Ed25519 issuer keys · wallets"]
+    end
+
+    DB[("Postgres 16<br/>one schema per organisation:<br/>issuer · collector · exporter · ops")]
+    AI["AI anomaly service<br/>Python 3.11 + FastAPI<br/>advisory only, no private data"]
+
+    subgraph MID["Midnight · private layer"]
+        PROOF["Proof server<br/>generates ZK proofs"]
+        CONTRACT["Compact contract 'origin'<br/>credentials · deliveries · batches<br/>commitments · nullifiers · hidden totals"]
+    end
+
+    subgraph CAR["Cardano Preprod · public layer"]
+        REG["Issuer registry<br/>public keys · issuer status"]
+        CSTAT["Certificate fingerprints<br/>and status events"]
+        BATCH["Batch certificates<br/>public claims only"]
+    end
+
+    ISS --> PORTALS
+    COL --> PORTALS
+    GROW --> PORTALS
+    EXP --> PORTALS
+    BUY --> VERIFY
+
+    PORTALS -- "REST + SSE" --> API
+    VERIFY -- "REST" --> API
+
+    API --> APP
+    APP --> RULES
+    APP --> CERT
+    APP --> PORTS
+    APP --> KEYS
+    APP --> DB
+    APP -- "anonymised features" --> AI
+
+    PORTS -- "Midnight.js" --> PROOF
+    PROOF --> CONTRACT
+    PORTS -- "Mesh SDK" --> REG
+    PORTS -- "Mesh SDK" --> CSTAT
+    PORTS -- "Mesh SDK" --> BATCH
 ```
+
+**Origin proof path:** the issuer registers a grower (a credential on Midnight), the collector records a delivery that the grower confirms, and the exporter builds a batch. The proof server then proves the batch's origin, and the backend publishes a batch certificate to Cardano.
+**Verification path:** the buyer scans the QR code and the backend re-checks the Midnight contract state and the Cardano records live. The browser never talks to a chain directly, and only the backend writes to Postgres, Midnight and Cardano.
 
 Every chain-facing port has a mock (`CHAIN_MODE=mock`), so the whole system runs and is tested without wallets. Midnight and Cardano can be switched to real mode separately (`MIDNIGHT_MODE`, `CARDANO_MODE`; see [ADR 0004](docs/adr/0004-chain-mode-switches.md)).
 
