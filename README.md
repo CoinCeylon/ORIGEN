@@ -2,6 +2,8 @@
 
 **Prove where an export was grown. Keep who grew it private.**
 
+> ## 🎬 [JUDGES: WATCH THE DEMO VIDEO](https://drive.google.com/drive/folders/1C_VHw3aJt-lu6AnEIcz9D0GGk-7UdHEU)
+
 Ceylon Origin Proof is a privacy-preserving origin verification system for Sri Lankan agricultural exports.
 An exporter proves with zero-knowledge proofs that every gram in a batch came from registered growers who confirmed each delivery.
 Buyers anywhere can then check that proof, and every export certificate, themselves by scanning a QR code.
@@ -80,8 +82,6 @@ Products are data, not code. Each rulebook lives in [packages/shared/src/ruleboo
 The same Midnight contract, backend, AI rules and UI serve both products. Pick the product in the portal's sidebar and every page follows that product's rulebook.
 
 ## Try it in 2 minutes (no Docker, no wallets)
-
-**Demo video:** [Watch the demo](https://drive.google.com/drive/folders/1C_VHw3aJt-lu6AnEIcz9D0GGk-7UdHEU)
 
 Requires Node 22 and pnpm.
 
