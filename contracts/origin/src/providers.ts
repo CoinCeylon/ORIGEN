@@ -1,4 +1,4 @@
-// Adapted from contracts/hello-world/src/providers.ts (midnightntwrk/example-hello-world, Apache-2.0).
+// Adapted from midnightntwrk/example-hello-world (src/providers.ts, Apache-2.0).
 import type { MidnightProviders } from '@midnightntwrk/midnight-js-types';
 import { indexerPublicDataProvider } from '@midnightntwrk/midnight-js-indexer-public-data-provider';
 import { httpClientProofProvider } from '@midnightntwrk/midnight-js-http-client-proof-provider';

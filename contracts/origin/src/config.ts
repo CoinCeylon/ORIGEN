@@ -1,4 +1,4 @@
-// Copied from contracts/hello-world/src/config.ts.
+// Copied from midnightntwrk/example-hello-world (src/config.ts, Apache-2.0).
 // Local network only (pnpm chain:up). Same variable names as apps/backend/.env.example.
 export type NetworkConfig = {
   networkId: string;
