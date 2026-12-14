@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   RULEBOOKS,
+  MAX_DELIVERIES_PER_BATCH,
+  Dashboard,
   Rulebook,
   REASON_CODES,
   REASON_TEXT,
@@ -25,6 +27,17 @@ const check = (state: CheckResult['state']): CheckResult => ({
 describe('rulebooks', () => {
   it('cinnamon v1 parses and has five GI districts', () => {
     expect(RULEBOOKS.cinnamon?.districts).toHaveLength(5);
+  });
+  it('pepper v1 parses: DEA issuer, season period, no required certificates', () => {
+    const pepper = RULEBOOKS.pepper!;
+    expect(pepper.product).toBe('pepper');
+    expect(pepper.producerIssuerRole).toBe('dea');
+    expect(pepper.period.kind).toBe('season');
+    expect(pepper.requiredCertificates).toEqual([]);
+    expect(pepper.maxDeliveriesPerBatch).toBe(MAX_DELIVERIES_PER_BATCH);
+  });
+  it('rejects a rulebook whose batch size differs from the circuit constant', () => {
+    expect(Rulebook.safeParse({ ...RULEBOOKS.pepper!, maxDeliveriesPerBatch: 6 }).success).toBe(false);
   });
   it('accepts optional harvestMonths 1..12 and rejects out-of-range months', () => {
     const base = RULEBOOKS.cinnamon!;
@@ -133,5 +146,20 @@ describe('AI scoring and alerts', () => {
     expect(Alert.safeParse(alert).success).toBe(true);
     expect(Alert.safeParse({ ...alert, score: 1.5 }).success).toBe(false);
     expect(Alert.safeParse({ ...alert, reason: '' }).success).toBe(false);
+  });
+});
+
+describe('Dashboard', () => {
+  const ok = {
+    product: 'pepper', periodYear: 2026, capacityG: 400_000, provenG: 150_000,
+    producerCount: 2, publishedBatchCount: 1, openAlertCount: 0,
+    issuers: [{ issuerId: 'DEA-SIM-01', name: 'DEA (simulated)', role: 'dea', credentialCount: 2, revokedCount: 0 }],
+  };
+  it('accepts integer-gram aggregates', () => {
+    expect(Dashboard.safeParse(ok).success).toBe(true);
+  });
+  it('rejects fractional grams and unknown products', () => {
+    expect(Dashboard.safeParse({ ...ok, provenG: 1.5 }).success).toBe(false);
+    expect(Dashboard.safeParse({ ...ok, product: 'tea' }).success).toBe(false);
   });
 });

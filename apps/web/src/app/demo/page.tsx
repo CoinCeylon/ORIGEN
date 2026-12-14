@@ -18,14 +18,16 @@ type Party = (typeof PARTIES)[number];
 /** How each simulated organisation is introduced on its card, in display order. Keyed by partyId. */
 const CARD: Record<string, { order: number; does: string; title: string; org: (product: string) => string }> = {
   'GI-SIM': { order: 0, does: 'Registers growers', title: 'GI issuer', org: (p) => `${p} GI body (simulated)` },
+  'DEA-SIM': { order: 0, does: 'Registers growers', title: 'DEA issuer', org: () => 'Dept. of Export Agriculture role (simulated)' },
   'COL-SOUTH-01': { order: 1, does: 'Records deliveries', title: 'Collector', org: () => 'Southern Cinnamon Processors' },
   'EXP-SIM-01': { order: 2, does: 'Builds export batches', title: 'Exporter', org: () => 'Ceylon Spice Exports' },
   'EDB-SIM': { order: 3, does: 'Issues the export licence', title: 'PCC mark issuer', org: () => 'EDB role (simulated)' },
   'SLSI-SIM': { order: 4, does: 'Inspects consignments', title: 'Inspection issuer', org: () => 'SLSI role (simulated)' },
 };
 
-/** Simulated certificate issuers, by the rulebook's issuerRole. */
+/** Simulated issuers, by the rulebook's issuerRole (certificates) or producerIssuerRole (credentials). */
 const ISSUERS: Record<string, { id: string; role: string; name: string }> = {
+  dea: { id: 'DEA-SIM', role: 'dea', name: 'DEA (simulated)' },
   edb: { id: 'EDB-SIM', role: 'edb', name: 'EDB (simulated)' },
   slsi: { id: 'SLSI-SIM', role: 'slsi', name: 'SLSI (simulated)' },
 };
@@ -55,11 +57,16 @@ export default function DemoConsole() {
       setSession({ token, role: 'admin', partyId: 'ADMIN' });
       const rows: SetupRow[] = [];
       const requirements = rulebook.data?.requiredCertificates ?? [];
-      const issuerRoles = [...new Set(requirements.map((r) => r.issuerRole))];
+      const issuerRoles: string[] = [...new Set(requirements.map((r) => r.issuerRole))];
+      // GI-SIM is registered at contract deploy; any other producer issuer (DEA for pepper) is created here.
+      const producerRole = rulebook.data?.producerIssuerRole;
+      if (producerRole && producerRole !== 'gi') issuerRoles.unshift(producerRole);
       for (const issuerRole of issuerRoles) {
         const issuer = ISSUERS[issuerRole];
         if (!issuer) continue;
-        const issues = requirements.filter((r) => r.issuerRole === issuerRole).map((r) => r.anyOf.map(certName).join(' or ')).join(', ');
+        const issues = issuerRole === producerRole
+          ? 'Producer credentials'
+          : requirements.filter((r) => r.issuerRole === issuerRole).map((r) => r.anyOf.map(certName).join(' or ')).join(', ');
         try {
           await api.createIssuer({ issuerId: issuer.id, role: issuer.role, name: issuer.name, product });
           rows.push({ issuerId: issuer.id, issues, outcome: 'created' });
@@ -81,6 +88,8 @@ export default function DemoConsole() {
     .filter((p) => p.role !== 'admin')
     // Issuer cards appear only for issuer roles the rulebook asks for.
     .filter((p) => p.role !== 'cert_issuer' || rulebook.data?.requiredCertificates.some((r) => r.issuerRole === p.issuerRole))
+    // One grower-registering card: the issuer role this product's rulebook names (GI for cinnamon, DEA for pepper).
+    .filter((p) => p.role !== 'gi_issuer' || p.issuerRole === (rulebook.data?.producerIssuerRole ?? 'gi'))
     .sort((a, b) => (CARD[a.partyId]?.order ?? 99) - (CARD[b.partyId]?.order ?? 99));
 
   return (
@@ -112,7 +121,7 @@ export default function DemoConsole() {
       <section className="rounded-[10px] border border-line bg-white p-[18px]">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h2 className="font-display text-base font-semibold text-ink">Set up the certificate issuers</h2>
+            <h2 className="font-display text-base font-semibold text-ink">Set up the issuers</h2>
             <p className="mt-0.5 text-sm text-muted">Once per database. Registers each issuer&apos;s public key on Cardano so buyers can check their signatures.</p>
           </div>
           <Button data-testid="setup-issuers-btn" onClick={() => setup.mutate()} disabled={setup.isPending || rulebook.isLoading}>
@@ -125,7 +134,7 @@ export default function DemoConsole() {
 
       {setupRows.length > 0 && (
         <section className="rounded-[10px] border border-line bg-white p-[18px]">
-          <DataTable caption="Certificate issuers" columns={[{ label: 'Issuer' }, { label: 'Issues' }, { label: 'Status' }, { label: 'Public key' }]}>
+          <DataTable caption="Issuers" columns={[{ label: 'Issuer' }, { label: 'Issues' }, { label: 'Status' }, { label: 'Public key' }]}>
             {setupRows.map((r) => (
               <tr key={r.issuerId}>
                 <td className="font-semibold">{r.issuerId}</td>
@@ -134,12 +143,12 @@ export default function DemoConsole() {
                 <td className="text-muted">{r.outcome === 'created' ? 'Published on Cardano just now' : 'Already on Cardano'}</td>
               </tr>
             ))}
-            <tr>
+            {rulebook.data?.producerIssuerRole === 'gi' && <tr>
               <td className="font-semibold">GI-SIM</td>
               <td>Producer credentials</td>
               <td><StatusBadge value="active" label="registered on Midnight" /></td>
               <td className="text-muted">At contract deploy</td>
-            </tr>
+            </tr>}
           </DataTable>
         </section>
       )}

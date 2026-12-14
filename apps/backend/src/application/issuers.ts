@@ -33,7 +33,8 @@ export async function createIssuer(deps: Deps, req: CreateIssuerRequest) {
     : issuerSecret(deps, req.issuerId);
   // A real Midnight contract only accepts credentials from registered issuer keys.
   // registerKey is idempotent in both the real adapter and mock port.
-  if (req.role === 'gi') await runChainWrite(deps, {
+  // Producer-credential issuers (GI for cinnamon, DEA for pepper) must be in issuerKeys.
+  if (req.role === 'gi' || req.role === 'dea') await runChainWrite(deps, {
     chain: 'midnight', kind: 'registerIssuerKey', idempotencyKey: `issuer:${req.issuerId}:midnight`,
   }, () => deps.ports.origin.registerKey({ issuerSecret: compactSecret }));
   const tx = await runChainWrite(deps, {
