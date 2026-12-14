@@ -16,7 +16,11 @@ describe.skipIf(!enabled)('Cardano Preprod live adapter', () => {
       pk: '00'.repeat(32), kh: 'f1-live-test',
     });
     const { txId } = await adapter.publish(record, 'admin');
-    const found = (await adapter.list('iss.reg')).find((entry) => entry.record.id === id);
+    let found;
+    for (let attempt = 0; attempt < 6 && !found; attempt++) {
+      found = (await adapter.fetchFresh(['iss.reg'])).find((entry) => entry.record.id === id);
+      if (!found) await new Promise((resolve) => setTimeout(resolve, 10_000));
+    }
     expect(found).toMatchObject({ txId, signer: 'admin', record });
     expect(confirmationMs).toBeDefined();
     console.info(`F1 Preprod live test: tx=${txId} confirmation_ms=${confirmationMs}`);
