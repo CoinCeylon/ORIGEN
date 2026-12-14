@@ -2,7 +2,7 @@
 
 **Prove where an export was grown. Keep who grew it private.**
 
-> ## 🎬 [JUDGES: WATCH THE DEMO VIDEO](https://drive.google.com/drive/folders/1C_VHw3aJt-lu6AnEIcz9D0GGk-7UdHEU)
+> ## 🎬 [WATCH THE DEMO VIDEO](https://drive.google.com/drive/folders/1C_VHw3aJt-lu6AnEIcz9D0GGk-7UdHEU)
 
 Ceylon Origin Proof is a privacy-preserving origin verification system for Sri Lankan agricultural exports.
 An exporter proves with zero-knowledge proofs that every gram in a batch came from registered growers who confirmed each delivery.
