@@ -7,6 +7,7 @@ import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { ProposeDeliveryRequest } from '@cop/shared';
 import { api, type Delivery } from '@/lib/api';
+import { useProduct } from '@/lib/ProductContext';
 import { zodFormErrors } from '@/lib/forms';
 import { RoleGate } from '@/components/RoleGate';
 import { QrScanner } from '@/components/QrScanner';
@@ -85,10 +86,11 @@ function DeliveryRows({ rows, canTransfer, selected, toggle }: {
 }
 
 export default function CollectorPage() {
+  const { product } = useProduct();
   const qc = useQueryClient();
   const deliveries = useQuery({ queryKey: ['deliveries'], queryFn: api.deliveries, refetchInterval: 1500 });
   const { register: field, handleSubmit, setValue, formState: { errors } } = useForm<DeliveryForm>({
-    resolver: zodResolver(DeliveryForm, zodFormErrors), defaultValues: { producerCode: 'GL-0001', kg: 150 },
+    resolver: zodResolver(DeliveryForm, zodFormErrors), defaultValues: { producerCode: product === 'pepper' ? 'MT-0001' : 'GL-0001', kg: 150 },
   });
   const [selected, setSelected] = useState<string[]>([]);
   const [exporterId, setExporterId] = useState('EXP-SIM-01');

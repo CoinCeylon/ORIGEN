@@ -56,6 +56,30 @@ export class DrizzleStore implements Store {
     return rows.map((r) => toProducer(r, this.encryptionKey));
   }
 
+  async dashboardTotals(product: string) {
+    const [prod] = await this.db.select({
+      capacityG: sql<string>`coalesce(sum(${s.producers.capacityG}) filter (where not ${s.producers.revoked}), 0)`,
+      producerCount: sql<string>`count(*) filter (where not ${s.producers.revoked})`,
+    }).from(s.producers).where(eq(s.producers.product, product));
+    const [bat] = await this.db.select({
+      provenG: sql<string>`coalesce(sum(${s.batches.weightG}), 0)`,
+      publishedBatchCount: sql<string>`count(*)`,
+    }).from(s.batches).where(and(eq(s.batches.product, product), eq(s.batches.status, 'published')));
+    const [al] = await this.db.select({ n: sql<string>`count(*)` }).from(s.alerts).where(eq(s.alerts.reviewed, false));
+    const byIssuer = await this.db.select({
+      issuerId: s.producers.issuerId,
+      credentialCount: sql<string>`count(*)`,
+      revokedCount: sql<string>`count(*) filter (where ${s.producers.revoked})`,
+    }).from(s.producers).where(eq(s.producers.product, product))
+      .groupBy(s.producers.issuerId).orderBy(asc(s.producers.issuerId));
+    return {
+      capacityG: Number(prod?.capacityG ?? 0), producerCount: Number(prod?.producerCount ?? 0),
+      provenG: Number(bat?.provenG ?? 0), publishedBatchCount: Number(bat?.publishedBatchCount ?? 0),
+      openAlertCount: Number(al?.n ?? 0),
+      byIssuer: byIssuer.map((r) => ({ issuerId: r.issuerId, credentialCount: Number(r.credentialCount), revokedCount: Number(r.revokedCount) })),
+    };
+  }
+
   async openGrams(producerCode: string) {
     const [r] = await this.db
       .select({ total: sql<string>`coalesce(sum(${s.deliveries.grams}), 0)` })
