@@ -138,3 +138,27 @@ export const VerifyCertificatesRequest = z.object({
   batchId: z.string().optional(),
 });
 export type VerifyCertificatesRequest = z.infer<typeof VerifyCertificatesRequest>;
+
+/** GET /dashboard/:product (public). Aggregates only: no producer codes, names or per-delivery weights. */
+export const DashboardIssuerActivity = z.object({
+  issuerId: z.string(),
+  name: z.string(),
+  role: z.enum(['gi', 'edb', 'slsi', 'dea']),
+  credentialCount: z.number().int().nonnegative(),
+  revokedCount: z.number().int().nonnegative(),
+});
+export type DashboardIssuerActivity = z.infer<typeof DashboardIssuerActivity>;
+
+export const Dashboard = z.object({
+  product: Product,
+  periodYear: z.number().int(),
+  /** Registered capacity of non-revoked producers, integer grams. */
+  capacityG: Grams,
+  /** Weight of published batches, integer grams. */
+  provenG: Grams,
+  producerCount: z.number().int().nonnegative(),
+  publishedBatchCount: z.number().int().nonnegative(),
+  openAlertCount: z.number().int().nonnegative(),
+  issuers: z.array(DashboardIssuerActivity),
+});
+export type Dashboard = z.infer<typeof Dashboard>;

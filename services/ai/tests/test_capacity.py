@@ -74,7 +74,7 @@ def test_singular_acre_in_reason(client: TestClient) -> None:
     ("overrides", "message"),
     [
         ({"districtId": 9}, "Unknown districtId 9"),
-        ({"product": "pepper"}, "Unknown product 'pepper'"),
+        ({"product": "tea"}, "Unknown product 'tea'"),
     ],
 )
 def test_unknown_product_or_district_is_422(
