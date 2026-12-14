@@ -44,6 +44,12 @@ const SECTIONS: { prefix: string; label: string }[] = [
   { prefix: '/sms', label: "Grower's phone" },
 ];
 
+/** Focus ring for controls on the green sidebar, where the default quill outline has too little contrast. */
+const sidebarFocus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white';
+
+/** Small section label in the sidebar. */
+const sectionLabel = 'px-3 text-[11px] font-semibold uppercase tracking-wider text-white/60';
+
 const isPublic = (path: string) => PUBLIC_ROUTES.some((r) => path === r || path.startsWith(`${r}/`));
 const isActive = (path: string, href: string) => (href === '/' ? path === '/' : path === href || path.startsWith(`${href}/`));
 
@@ -87,20 +93,21 @@ function Sidebar({ path }: { path: string }) {
   const openAlerts = useQuery({ ...alertsQuery(false, canSeeAlerts), refetchInterval: 15_000 });
   const openCount = canSeeAlerts ? openAlerts.data?.length ?? 0 : 0;
   return (
-    <aside className="flex flex-col gap-5 bg-brand px-4 py-5 text-white print:hidden md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0">
-      <Link href={DEMO_HREF} className={`flex items-center gap-2.5 rounded px-1 ${focusRing}`}>
-        <BrandMark size={28} tone="light" />
+    <aside className="flex flex-col gap-6 bg-brand px-3 py-5 text-white print:hidden md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0">
+      <Link href={DEMO_HREF} className={`flex items-center gap-2.5 rounded px-3 ${sidebarFocus}`}>
+        <BrandMark size={26} tone="light" />
         <span className="font-display text-lg font-semibold">Origin Proof</span>
       </Link>
 
       <SidebarProduct />
 
-      <nav aria-label="Portal" className="flex flex-row flex-wrap gap-1 text-sm md:flex-col">
+      <nav aria-label="Portal" className="flex flex-row flex-wrap gap-0.5 border-t border-white/15 pt-5 text-sm md:flex-col">
+        <p aria-hidden className={`${sectionLabel} mb-1.5 hidden md:block`}>Menu</p>
         {linksFor(session).map((l) => {
           const active = isActive(path, l.href);
           return (
             <Link key={l.href + l.label} href={l.href} aria-current={active ? 'page' : undefined}
-              className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 ${focusRing} ${active ? 'bg-white font-semibold text-ink' : 'text-white/90 hover:bg-white/15 hover:text-white'}`}>
+              className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 ${sidebarFocus} ${active ? 'bg-white font-semibold text-ink' : 'text-white/90 hover:bg-white/15 hover:text-white'}`}>
               <span>{l.label}</span>
               {l.href === '/alerts' && openCount > 0 && (
                 <span className="rounded-full bg-saffron-soft px-1.5 text-[11px] font-semibold text-saffron-dark">
@@ -112,7 +119,7 @@ function Sidebar({ path }: { path: string }) {
         })}
       </nav>
 
-      <div className="mt-auto text-[11px] leading-5 text-white/80" role="status">
+      <div className="mt-auto border-t border-white/15 px-3 pt-4 text-[11px] leading-5 text-white/80" role="status">
         {health.data ? (
           <div data-testid="backend-health">
             <p className="text-white"><span aria-hidden className="text-leaf-100">● </span>Backend connected</p>
@@ -162,13 +169,18 @@ function SidebarProduct() {
   const rulebook = useRulebook();
   const period = rulebook.data ? `${rulebook.data.period.kind === 'season' ? 'season' : 'year'} ${rulebook.data.period.current}` : '';
   return (
-    <div className="rounded-[10px] bg-brand-dark px-3 py-2.5">
-      <label htmlFor="sidebar-product" className="text-[11px] text-white/75">Product</label>
-      <select id="sidebar-product" data-testid="product-select" value={product} onChange={(e) => setProduct(e.target.value)}
-        className={`mt-0.5 block w-full rounded bg-brand-dark text-sm font-semibold text-white ${focusRing}`}>
-        {PRODUCTS.map((p) => <option key={p.id} value={p.id} disabled={!p.available} className="text-ink">{p.name}</option>)}
-      </select>
-      {rulebook.data && <p className="text-[11px] text-white/75">Rulebook v{rulebook.data.version}, {period}</p>}
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor="sidebar-product" className={sectionLabel}>Product</label>
+      <div className="relative">
+        <select id="sidebar-product" data-testid="product-select" value={product} onChange={(e) => setProduct(e.target.value)}
+          className={`block w-full cursor-pointer appearance-none rounded-lg bg-white/10 py-2 pl-3 pr-8 text-sm font-semibold text-white transition hover:bg-white/15 ${sidebarFocus}`}>
+          {PRODUCTS.map((p) => <option key={p.id} value={p.id} disabled={!p.available} className="text-ink">{p.name}</option>)}
+        </select>
+        <svg aria-hidden viewBox="0 0 16 16" className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-white/70">
+          <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </div>
+      {rulebook.data && <p className="px-3 text-[11px] text-white/60">Rulebook v{rulebook.data.version} · {period}</p>}
     </div>
   );
 }

@@ -1,5 +1,5 @@
 // Deploys contracts/origin to the local network (pnpm chain:up), sets currentYear = 2026 and writes
-// deployments/<network>.json (design §13.1 step 2). Modelled on contracts/hello-world.
+// deployments/<network>.json (design §13.1 step 2). Modelled on midnightntwrk/example-hello-world.
 //
 // Admin secret: COP_ADMIN_SECRET (64 hex chars). On the local `undeployed` network only, a fixed
 // public dev secret is used when it is unset. The secret is never logged or written to disk here;
