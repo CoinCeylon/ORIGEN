@@ -74,7 +74,7 @@ export default function GiIssuerPage() {
   const schema = aiFlagged ? WithOverride : RegisterProducerRequest;
   const resolver = useMemo(() => zodResolver(schema, zodFormErrors), [schema]);
   const { register: field, handleSubmit, watch, formState: { errors } } = useForm<FormIn, unknown, RegisterProducerRequest>({
-    resolver, defaultValues: DEFAULTS,
+    resolver, defaultValues: { ...DEFAULTS, product, producerCode: product === 'pepper' ? 'MT-0001' : DEFAULTS.producerCode },
   });
   const num = { setValueAs: (v: string) => (v === '' ? Number.NaN : Number(v)) };
   const [districtId, acres, claimedKg] = watch(['districtId', 'landSizeAcres', 'claimedCapacityKg']);
