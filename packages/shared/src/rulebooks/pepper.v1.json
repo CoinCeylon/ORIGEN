@@ -1,0 +1,28 @@
+{
+  "product": "pepper",
+  "version": 1,
+  "unit": "g",
+  "period": { "kind": "season", "current": "2026" },
+  "producerIssuerRole": "dea",
+  "credentialFields": ["producerCode", "product", "districtId", "capacityG", "giEligible", "smallholder", "periodYear", "issuerId", "growerPk"],
+  "requiredCertificates": [],
+  "lossAllowanceBp": 300,
+  "maxDeliveriesPerBatch": 10,
+  "districts": [
+    { "id": 0, "name": "Matale" },
+    { "id": 1, "name": "Kandy" },
+    { "id": 2, "name": "Kegalle" },
+    { "id": 3, "name": "Kurunegala" },
+    { "id": 4, "name": "Badulla" },
+    { "id": 5, "name": "Monaragala" }
+  ],
+  "publicClaims": ["weight", "districts", "producerCount", "smallholderShare"],
+  "aiYieldRefKgPerAcre": [
+    { "district": 0, "low": 100, "high": 350 },
+    { "district": 1, "low": 100, "high": 350 },
+    { "district": 2, "low": 100, "high": 350 },
+    { "district": 3, "low": 80, "high": 300 },
+    { "district": 4, "low": 80, "high": 300 },
+    { "district": 5, "low": 80, "high": 300 }
+  ]
+}

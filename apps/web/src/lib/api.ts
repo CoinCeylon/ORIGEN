@@ -1,7 +1,7 @@
 'use client';
 import type {
   AiFlag, Alert, BatchRequest, CheckResult, ProposeDeliveryRequest, ProposeDeliveryResponse,
-  RegisterProducerRequest, Role, Rulebook, VerifyResult,
+  Dashboard, RegisterProducerRequest, Role, Rulebook, VerifyResult,
 } from '@cop/shared';
 import { getSession } from './session';
 
@@ -65,6 +65,7 @@ export const api = {
     request<{ token: string }>('/demo/login', { method: 'POST', body: { role, partyId } }),
   health: () => request<{ ok: boolean; chain: { midnight: string; cardano: string } }>('/health'),
   rulebook: (product: string) => request<Rulebook>(`/rulebooks/${product}`),
+  dashboard: (product: string) => request<Dashboard>(`/dashboard/${product}`),
 
   createIssuer: (body: { issuerId: string; role: string; name: string; product: string }) =>
     request<{ issuerId: string }>('/issuers', { method: 'POST', body }),

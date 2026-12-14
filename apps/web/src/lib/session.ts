@@ -26,8 +26,9 @@ export function setSession(s: Session | null) {
 }
 
 /** Demo parties: who you can log in as. */
-export const PARTIES: { role: Role; partyId: string; label: string; home: string; issuerRole?: 'edb' | 'slsi' }[] = [
-  { role: 'gi_issuer', partyId: 'GI-SIM', label: 'GI issuer', home: '/issuer/gi' },
+export const PARTIES: { role: Role; partyId: string; label: string; home: string; issuerRole?: 'edb' | 'slsi' | 'gi' | 'dea' }[] = [
+  { role: 'gi_issuer', partyId: 'GI-SIM', label: 'GI issuer', home: '/issuer/gi', issuerRole: 'gi' },
+  { role: 'gi_issuer', partyId: 'DEA-SIM', label: 'DEA issuer (pepper growers)', home: '/issuer/gi', issuerRole: 'dea' },
   { role: 'cert_issuer', partyId: 'EDB-SIM', label: 'EDB (PCC mark issuer)', home: '/issuer/certs', issuerRole: 'edb' },
   { role: 'cert_issuer', partyId: 'SLSI-SIM', label: 'SLSI (inspection issuer)', home: '/issuer/certs', issuerRole: 'slsi' },
   { role: 'collector', partyId: 'COL-SOUTH-01', label: 'Collector: Southern Cinnamon Processors', home: '/collector' },
