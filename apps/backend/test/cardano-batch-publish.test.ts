@@ -12,9 +12,13 @@ type Published = { record: Record<string, unknown>; signer: string };
 /** Only what these three use cases touch. */
 function setup() {
   const published: Published[] = [];
-  const keys = new Map<string, string>();
+  const keys = new Map<string, string>([
+    ['compact.issuer.gi', '11'.repeat(32)],
+    ['compact.collector', '22'.repeat(32)],
+    ['compact.exporter', '44'.repeat(32)],
+  ]);
   const batch: Record<string, unknown> = {
-    id: 'CC-2026-001', exporterId: 'EXP-SIM-01', product: 'cinnamon', weightG: 1_000_000, status: 'proving',
+    id: 'CC-2026-001', exporterId: 'EXP-SIM-01', product: 'cinnamon', weightG: 1_000_000, lossBp: 500, status: 'proving',
     batchIdHash: '11'.repeat(32), certResultsHash: '22'.repeat(32), checks: [],
     claims: { districts: ['Galle'], producerCount: 1, smallholderShareBp: 10000, giBacked: true },
   };
@@ -31,8 +35,15 @@ function setup() {
       findBatch: async () => batch,
       updateBatch: async () => {},
       batchLinks: async () => [{ deliveryId: 'D-1' }],
-      findDelivery: async () => ({ id: 'D-1', producerCode: 'P-001', grams: 1_100_000, status: 'confirmed', deliverySecret: '33'.repeat(32) }),
-      findProducer: async () => ({ product: 'cinnamon', producerKey: 'k', districtId: 1, giEligible: true, smallholder: true, revoked: false }),
+      findDelivery: async () => ({
+        id: 'D-1', producerCode: 'P-001', collectorId: 'COL-1', grams: 1_100_000, deliveryDate: '2026-12-01',
+        status: 'confirmed', deliverySecret: '33'.repeat(32), leafIndex: 0,
+      }),
+      findProducer: async () => ({
+        producerCode: 'P-001', product: 'cinnamon', producerKey: 'k', districtId: 1, capacityG: 2_000_000,
+        giEligible: true, smallholder: true, periodYear: 2026, issuerId: 'GI-SIM',
+        growerPk: '55'.repeat(32), credSalt: '66'.repeat(32), leafIndex: 0, revoked: false,
+      }),
       purchaser: async () => 'EXP-SIM-01',
       batchOfDelivery: async () => 'CC-2026-001',
       setNullifier: async () => {},

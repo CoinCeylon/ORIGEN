@@ -19,9 +19,9 @@ export function VerifyLookupForm({ initial = '' }: { initial?: string }) {
   return (
     <form onSubmit={go} noValidate className="space-y-3">
       <Field label="Batch ID" hint="Printed under the QR code on the shipment" error={error}>
-        <Input value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" spellCheck={false} />
+        <Input data-testid="verify-batch-input" value={value} onChange={(e) => setValue(e.target.value)} autoComplete="off" spellCheck={false} />
       </Field>
-      <Button type="submit" className="w-full">Check</Button>
+      <Button data-testid="verify-submit" type="submit" className="w-full">Check</Button>
     </form>
   );
 }

@@ -40,6 +40,8 @@ const collector = await loadDemoSecret('collector');
 
 const wallet = await buildWallet(logger, toEnvironment(config), process.env['MIDNIGHT_WALLET_SEED'] ?? LOCAL_GENESIS_SEED);
 await wallet.start(false);
+// Set once providers exist; the finally block clears the call-scoped private state even on failure.
+let clearPrivateState: (() => Promise<void>) | undefined;
 try {
   await syncWallet(logger, wallet.wallet, 10 * 60_000);
   const base = buildProviders(wallet, zkConfigPath, config, process.env['COP_PRIVATE_STATE_PASSWORD'] ?? LOCAL_DEV_STATE_PASSWORD);
@@ -62,6 +64,7 @@ try {
   });
   const providers = { ...base, proofProvider: timedProofProvider };
   const privateState = providers.privateStateProvider.forContract(contractAddress);
+  clearPrivateState = () => privateState.set(PRIVATE_STATE_ID, emptyPrivateState);
   const call = async (circuitId: 'issueCredential' | 'recordDelivery', ps: OriginPrivateState, args: Uint8Array[]) => {
     await privateState.set(PRIVATE_STATE_ID, ps);
     const start = performance.now();
@@ -124,12 +127,15 @@ try {
   if (!after.deliveries.findPathForLeaf(dc)) throw new Error('delivery commitment not found on chain');
   if (Buffer.compare(after.producerTotals.lookup(pk), newTotalCommit) !== 0) throw new Error('producer total not updated on chain');
   logger.info(`RESULT recordDelivery proving ${seconds(t.proving)} (target < 30s), end to end ${seconds(t.total)}`);
-
-  await privateState.set(PRIVATE_STATE_ID, emptyPrivateState);
 } catch (err) {
   logger.error(`measure failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`);
   process.exitCode = 1;
 } finally {
+  // Secrets and openings must not outlive the run, whether it succeeded or not.
+  await clearPrivateState?.().catch((err: unknown) => {
+    logger.warn(`clearing private state failed: ${err instanceof Error ? err.message : String(err)}`);
+    process.exitCode = 1;
+  });
   await Promise.race([
     wallet.stop().catch((err: unknown) => logger.warn(`stop() failed: ${String(err)}`)),
     new Promise((resolve) => setTimeout(resolve, 10_000)),

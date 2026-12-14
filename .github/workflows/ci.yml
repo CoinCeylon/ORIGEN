@@ -45,7 +45,7 @@ jobs:
         with:
           fetch-depth: 0
       - name: gitleaks
-        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:latest git /repo --redact -v
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.30.1 git /repo --redact -v
 
   # services/ai: Python 3.11 AI service (M3).
   ai:
@@ -66,5 +66,57 @@ jobs:
       - run: uv run --frozen mypy
       - run: uv run --frozen pytest
 
-  # Added later by owners:
-  #   integration (Postgres + mocks)   M4, from Day 5
+  # Backend integration tests against real PostgreSQL 16 + mock chains.
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: cop
+          POSTGRES_PASSWORD: cop
+          POSTGRES_DB: cop
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U cop -d cop"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-compact
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @cop/origin compile:fast
+      - name: Run backend tests against Postgres
+        env:
+          TEST_DATABASE_URL: postgres://cop:cop@localhost:5432/cop
+          CHAIN_MODE: mock
+        run: pnpm --filter @cop/backend test
+
+  # Playwright e2e against in-memory backend (mock chains) + built Next.js web app.
+  # Real-stack e2e (`pnpm e2e:real`) is run manually and is not blocking in CI.
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @cop/e2e exec playwright install --with-deps chromium
+      - run: pnpm --filter @cop/web build
+      - run: pnpm e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: e2e/playwright-report/
+          retention-days: 7

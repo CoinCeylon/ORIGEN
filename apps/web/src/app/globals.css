@@ -1,23 +1,48 @@
 @import "tailwindcss";
 
+/* Design system (docs/ui-views.pdf View 1): export-paperwork look. */
 @theme {
-  --color-leaf-50: #f1f7ee;
-  --color-leaf-100: #dcebd3;
-  --color-leaf-600: #3f7a2c;
-  --color-leaf-700: #2f5f20;
-  --color-bark-50: #faf4ee;
-  --color-bark-100: #f1e3d3;
-  --color-bark-600: #8a4b1f;
-  --color-bark-800: #5a2f12;
+  --font-sans: var(--font-source-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-bitter), ui-serif, Georgia, serif;
+
+  --color-ink: #1f2a44;
+  --color-ink-2: #34405c;
+  --color-ink-soft: #e8ebf2;
+  /* Brand green: sidebar and primary buttons. */
+  --color-brand: #3b6b5c;
+  --color-brand-dark: #2f574a;
+  --color-quill: #8a3b12;
+  --color-quill-dark: #6b2d0d;
+  --color-quill-soft: #f3e6dc;
+  --color-paper: #f5f6f2;
+  --color-line: #d8dcd3;
+  --color-muted: #667085;
+  --color-leaf: #2e6b4e;
+  --color-leaf-soft: #e5f0ea;
+  --color-saffron: #b7791f;
+  --color-saffron-dark: #8a5a14;
+  --color-saffron-soft: #fbf1de;
+  --color-chili: #b3261e;
+  --color-chili-soft: #fbe7e5;
+
+  /* Older names, re-pointed so every existing page adopts the palette. */
+  --color-bark-50: #faf3ee;
+  --color-bark-100: #f3e6dc;
+  --color-bark-600: #8a3b12;
+  --color-bark-800: #6b2d0d;
+  --color-leaf-50: #f0f6f2;
+  --color-leaf-100: #e5f0ea;
+  --color-leaf-600: #2e6b4e;
+  --color-leaf-700: #24563e;
 }
 
 body {
-  @apply bg-stone-50 text-stone-900 antialiased;
+  @apply bg-paper font-sans text-ink antialiased;
 }
 
 /* Keyboard users always see where focus is (design §12.2). Mouse clicks do not trigger :focus-visible. */
 :where(a, button, input[type="checkbox"], input[type="radio"], input[type="file"], summary, [tabindex]:not([tabindex="-1"])):focus-visible {
-  outline: 2px solid var(--color-bark-600);
+  outline: 2px solid var(--color-quill);
   outline-offset: 2px;
   border-radius: 4px;
 }
