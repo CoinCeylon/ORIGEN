@@ -241,14 +241,11 @@ export class CardanoAdapter implements PublicRegistryPort {
       try {
         current = await this.requestJson<LabelTx[]>(`/metadata/txs/labels/${METADATA_LABEL}?page=${page}&count=${PAGE_SIZE}&order=asc`);
       } catch (err) {
-        // Blockfrost answers 404 for a label nobody has used yet: that is an empty registry, not an outage.
-        if (err instanceof Error && err.message.includes('HTTP 404')) {
-          current = [];
-        } else {
-          current = await this.requestJson<LabelTx[]>(
-            `/tx_by_metalabel?_label=${METADATA_LABEL}&_limit=${PAGE_SIZE}&_offset=${(page - 1) * PAGE_SIZE}`, {}, 'koios',
-          );
-        }
+        // 404 here may mean either no label rows or unsupported label-list route. Koios is the
+        // read fallback for custom Blockfrost-compatible endpoints.
+        current = await this.requestJson<LabelTx[]>(
+          `/tx_by_metalabel?_label=${METADATA_LABEL}&_limit=${PAGE_SIZE}&_offset=${(page - 1) * PAGE_SIZE}`, {}, 'koios',
+        );
       }
       rows.push(...current);
       if (current.length < PAGE_SIZE) break;
