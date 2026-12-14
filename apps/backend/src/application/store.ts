@@ -52,6 +52,12 @@ export type BatchRow = {
   failureCode: string | null;
 };
 
+/** Public aggregates for the dashboard (design §9.1): totals only, never per-producer rows. */
+export type DashboardTotals = {
+  capacityG: number; producerCount: number; provenG: number; publishedBatchCount: number; openAlertCount: number;
+  byIssuer: { issuerId: string; credentialCount: number; revokedCount: number }[];
+};
+
 export type BatchLink = { deliveryId: string; slot: number; nullifier: string | null };
 
 export type ChainTxRow = {
@@ -66,6 +72,8 @@ export interface Store {
   findProducer(code: string): Promise<ProducerRow | null>;
   findProducerByPhone(phone: string): Promise<ProducerRow | null>;
   listProducers(issuerId: string): Promise<ProducerRow[]>;
+  /** Dashboard totals for one product: capacity of non-revoked producers, published batch weight, open alerts. */
+  dashboardTotals(product: string): Promise<DashboardTotals>;
 
   /** Sum of grams in pending + confirmed + recorded + transferred deliveries. */
   openGrams(producerCode: string): Promise<number>;

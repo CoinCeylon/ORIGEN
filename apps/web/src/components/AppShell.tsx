@@ -6,6 +6,9 @@ import { useQuery } from '@tanstack/react-query';
 import type { Role } from '@cop/shared';
 import { alertsQuery } from '@/lib/alerts';
 import { api } from '@/lib/api';
+import { useProduct } from '@/lib/ProductContext';
+import { PRODUCTS } from '@/lib/products';
+import { useRulebook } from '@/lib/useRulebook';
 import type { Session } from '@/lib/session';
 import { BrandMark } from './BrandMark';
 import { PublicHeader } from './PublicHeader';
@@ -28,7 +31,7 @@ const ROLE_LINKS: Record<Role, NavLink[]> = {
   admin: [{ href: DEMO_HREF, label: 'Demo console' }, { href: '/alerts', label: 'Alerts' }],
 };
 
-const ALWAYS: NavLink[] = [{ href: '/verify', label: 'Verify a batch' }];
+const ALWAYS: NavLink[] = [{ href: '/dashboard', label: 'Dashboard' }, { href: '/verify', label: 'Verify a batch' }];
 
 /** Section names for the header breadcrumb. */
 const SECTIONS: { prefix: string; label: string }[] = [
@@ -37,6 +40,7 @@ const SECTIONS: { prefix: string; label: string }[] = [
   { prefix: '/collector', label: 'Deliveries' },
   { prefix: '/exporter', label: 'Batches' },
   { prefix: '/alerts', label: 'Alerts' },
+  { prefix: '/dashboard', label: 'Dashboard' },
   { prefix: '/sms', label: "Grower's phone" },
 ];
 
@@ -89,12 +93,7 @@ function Sidebar({ path }: { path: string }) {
         <span className="font-display text-lg font-semibold">Origin Proof</span>
       </Link>
 
-      {/* Static until U2 adds the product switcher. */}
-      <div className="rounded-[10px] bg-brand-dark px-3 py-2.5">
-        <p className="text-[11px] text-white/75">Product</p>
-        <p className="text-sm font-semibold">Ceylon Cinnamon</p>
-        <p className="text-[11px] text-white/75">Rulebook v1, season 2026</p>
-      </div>
+      <SidebarProduct />
 
       <nav aria-label="Portal" className="flex flex-row flex-wrap gap-1 text-sm md:flex-col">
         {linksFor(session).map((l) => {
@@ -154,5 +153,22 @@ function PortalHeader({ path }: { path: string }) {
         </Link>
       </div>
     </header>
+  );
+}
+
+/** Product selector: every portal page reads the selected product's rulebook (design §2.2: a product is a rulebook file). */
+function SidebarProduct() {
+  const { product, setProduct } = useProduct();
+  const rulebook = useRulebook();
+  const period = rulebook.data ? `${rulebook.data.period.kind === 'season' ? 'season' : 'year'} ${rulebook.data.period.current}` : '';
+  return (
+    <div className="rounded-[10px] bg-brand-dark px-3 py-2.5">
+      <label htmlFor="sidebar-product" className="text-[11px] text-white/75">Product</label>
+      <select id="sidebar-product" data-testid="product-select" value={product} onChange={(e) => setProduct(e.target.value)}
+        className={`mt-0.5 block w-full rounded bg-brand-dark text-sm font-semibold text-white ${focusRing}`}>
+        {PRODUCTS.map((p) => <option key={p.id} value={p.id} disabled={!p.available} className="text-ink">{p.name}</option>)}
+      </select>
+      {rulebook.data && <p className="text-[11px] text-white/75">Rulebook v{rulebook.data.version}, {period}</p>}
+    </div>
   );
 }

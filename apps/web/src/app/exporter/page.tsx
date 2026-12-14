@@ -198,7 +198,7 @@ export default function ExporterPage() {
             <div className="space-y-6">
               <Card title="Batch details">
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label="Batch ID"><Input data-testid="batch-id-input" value={batchId} onChange={(e) => setBatchId(e.target.value)} placeholder="CC-2026-002" /></Field>
+                  <Field label="Batch ID"><Input data-testid="batch-id-input" value={batchId} onChange={(e) => setBatchId(e.target.value)} placeholder={product === 'pepper' ? 'PP-2026-001' : 'CC-2026-002'} /></Field>
                   <Field label="Destination"><Select value={destination} onChange={(e) => setDestination(e.target.value)}><option value="DE">Hamburg, DE</option><option value="NL">Rotterdam, NL</option><option value="GB">London, UK</option></Select></Field>
                   <Field label="Export weight (kg)" hint={`Leave empty for ${maxKg} kg`}><Input data-testid="batch-weight-input" type="number" step="0.001" value={weightKg} onChange={(e) => setWeightKg(e.target.value)} /></Field>
                 </div>
