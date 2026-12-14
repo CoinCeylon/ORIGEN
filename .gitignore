@@ -47,3 +47,4 @@ CLAUDE.local.md
 
 # AI service generated data (reproducible from the fixed seed)
 services/ai/data/
+logs/
