@@ -81,6 +81,8 @@ The same Midnight contract, backend, AI rules and UI serve both products. Pick t
 
 ## Try it in 2 minutes (no Docker, no wallets)
 
+**Demo video:** [Watch the demo](https://drive.google.com/drive/folders/1C_VHw3aJt-lu6AnEIcz9D0GGk-7UdHEU)
+
 Requires Node 22 and pnpm.
 
 ```bash
